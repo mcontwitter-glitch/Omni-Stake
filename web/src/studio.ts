@@ -8,6 +8,13 @@ import {
   slugify,
   themeFromPreset,
   validateProject,
+  resolveTheme,
+  randomPalette,
+  normalizeThemeInput,
+  contrastRatio,
+  contrastGrade,
+  EXTRA_COLOR_KEYS,
+  type BgStyle,
   type ChainId,
   type Project,
   type Theme,
@@ -112,37 +119,89 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
       preview?.update(structuredClone(draft));
       urlChip.textContent = "#/s/" + draft.slug;
       titleEl.textContent = draft.name || "Untitled";
+      refreshContrast();
       const errs = validateProject(draft);
       errorsEl.replaceChildren(...errs.map((e) => h("div", null, "• " + e)));
     });
   }
 
+  let lastPreset = draft.theme.preset in PRESETS ? draft.theme.preset : "midnight-neon";
+  const openSecs = new Set<string>(["presets", "background"]);
+  let contrastEl: HTMLElement | null = null;
+  const colorInputs = new Map<string, Set<{ col: HTMLInputElement; txt: HTMLInputElement }>>();
+
   const setTheme = <K extends keyof Theme>(k: K, v: Theme[K], rerender = false) => {
     draft.theme[k] = v;
     if (k !== "preset") draft.theme.preset = "custom";
     schedule();
+    refreshContrast();
     if (rerender) renderPanel();
   };
+
+  function refreshContrast() {
+    if (!contrastEl) return;
+    const r = resolveTheme(draft.theme);
+    const ratio = contrastRatio(r.buttonPrimaryText, r.buttonPrimaryBg);
+    const grade = contrastGrade(ratio);
+    contrastEl.dataset.grade = grade;
+    contrastEl.replaceChildren(
+      h("span", { class: "st-contrast-sample", style: { background: r.buttonPrimaryBg, color: r.buttonPrimaryText } }, "Stake"),
+      h("span", null, "Primary button contrast ", h("strong", null, ratio.toFixed(2) + ":1")),
+      h("b", { "data-testid": "contrast-grade" }, grade === "Low" ? "Low contrast" : grade + " ✓"),
+    );
+  }
 
   // ---------------------------------------------------------------- field builders
 
   const field = (label: string, control: Node, hint?: string) => h("label", { class: "st-field" }, h("span", { class: "st-label" }, label), control, hint ? h("span", { class: "st-hint" }, hint) : null);
 
-  function colorField(label: string, key: "bg" | "surface" | "primary" | "secondary" | "text" | "muted") {
-    const txt = h("input", { class: "st-input mono", value: draft.theme[key], maxlength: 7, "data-testid": "hex-" + key });
-    const col = h("input", { type: "color", class: "st-color", value: draft.theme[key], "data-testid": "color-" + key });
+  type ColorKey = "bg" | "surface" | "primary" | "secondary" | "text" | "muted" | (typeof EXTRA_COLOR_KEYS)[number];
+
+  function colorField(label: string, key: ColorKey) {
+    const value = resolveTheme(draft.theme)[key] as string;
+    const txt = h("input", { class: "st-input mono", value, maxlength: 7, "data-testid": "hex-" + key, "aria-label": label + " hex" });
+    const col = h("input", { type: "color", class: "st-color", value, "data-testid": "color-" + key, "aria-label": label });
+    const pair = { col, txt };
+    if (!colorInputs.has(key)) colorInputs.set(key, new Set());
+    colorInputs.get(key)!.add(pair);
+    const apply = (v: string) => {
+      for (const p of colorInputs.get(key) ?? []) {
+        if (p.col !== col) p.col.value = v;
+        if (p.txt !== txt) p.txt.value = v;
+      }
+      setTheme(key, v.toLowerCase());
+    };
     col.addEventListener("input", () => {
       txt.value = col.value;
-      setTheme(key, col.value);
+      apply(col.value);
     });
     txt.addEventListener("input", () => {
       if (/^#[0-9a-fA-F]{6}$/.test(txt.value)) {
-        col.value = txt.value;
-        setTheme(key, txt.value.toLowerCase());
+        col.value = txt.value.toLowerCase();
+        apply(txt.value);
       }
     });
     return h("div", { class: "st-color-row" }, h("span", { class: "st-label" }, label), h("div", { class: "st-color-ctl" }, col, txt));
   }
+
+  type NumKey = "bgGradientAngle" | "meshIntensity" | "gridOpacity" | "gridSize" | "dotSpacing" | "dotOpacity" | "bgImageBlur" | "bgOverlayOpacity" | "noiseOpacity" | "surfaceOpacity" | "glassBlur";
+  function rangeT(label: string, key: NumKey, min: number, max: number, unit: string, testid?: string, step = 1) {
+    return range(label, min, max, step, () => resolveTheme(draft.theme)[key], (v) => setTheme(key, v), unit, testid);
+  }
+
+  function toggleT(label: string, key: "noiseEnabled" | "bgGradientMidEnabled", testid: string) {
+    const cb = h("input", { type: "checkbox", checked: !!resolveTheme(draft.theme)[key], "data-testid": testid });
+    cb.addEventListener("change", () => setTheme(key, cb.checked, true));
+    return h("label", { class: "st-toggle" }, h("span", null, label), cb);
+  }
+
+  function sec(id: string, title: string, children: (Node | null | false)[]) {
+    const d = h("details", { class: "st-sec", open: openSecs.has(id), "data-sec": id }, h("summary", null, title), h("div", { class: "st-sec-body" }, children.filter(Boolean) as Node[]));
+    d.addEventListener("toggle", () => (d.open ? openSecs.add(id) : openSecs.delete(id)));
+    return d;
+  }
+
+  const branding = () => ({ logoUrl: draft.theme.logoUrl, bannerUrl: draft.theme.bannerUrl, customCss: draft.theme.customCss, bgImage: draft.theme.bgImage });
 
   function range(label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, unit = "", testid?: string) {
     const out = h("span", { class: "st-range-val" }, get() + unit);
@@ -154,14 +213,14 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
     return h("label", { class: "st-field" }, h("span", { class: "st-label" }, label, out), r);
   }
 
-  function segmented<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, testid?: string) {
+  function segmented<T extends string>(label: string, options: [T, string][], get: () => T, set: (v: T) => void, testid?: string, cls = "") {
     return h(
       "div",
       { class: "st-field" },
       h("span", { class: "st-label" }, label),
       h(
         "div",
-        { class: "st-seg", "data-testid": testid },
+        { class: "st-seg " + cls, "data-testid": testid },
         options.map(([v, l]) =>
           h(
             "button",
@@ -206,58 +265,166 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
 
   function themeTab() {
     const t = draft.theme;
+    const r = resolveTheme(t);
+    colorInputs.clear();
+    const mode = r.bgStyle;
+    const modeControls: (Node | null)[] =
+      mode === "gradient"
+        ? [
+            rangeT("Gradient angle", "bgGradientAngle", 0, 360, "°", "grad-angle"),
+            toggleT("3-stop gradient (mid color)", "bgGradientMidEnabled", "grad-mid-toggle"),
+            h("div", { class: "st-colors" }, colorField("Start (bgColor)", "bg"), r.bgGradientMidEnabled ? colorField("Mid", "bgGradientMid") : null, colorField("End", "bgGradientEnd")),
+          ]
+        : mode === "mesh"
+          ? [
+              h("div", { class: "st-colors" }, colorField("Base (bgColor)", "bg"), colorField("Glow 1", "meshColor1"), colorField("Glow 2", "meshColor2"), colorField("Glow 3", "meshColor3")),
+              rangeT("Glow intensity", "meshIntensity", 0, 100, "%", "mesh-intensity"),
+            ]
+          : mode === "grid"
+            ? [
+                h("div", { class: "st-colors" }, colorField("Base (bgColor)", "bg"), colorField("Grid lines", "gridColor")),
+                rangeT("Grid opacity", "gridOpacity", 0, 100, "%", "grid-opacity"),
+                rangeT("Grid size", "gridSize", 24, 96, "px", "grid-size"),
+              ]
+            : mode === "dots"
+              ? [
+                  h("div", { class: "st-colors" }, colorField("Base (bgColor)", "bg"), colorField("Dot color", "dotColor")),
+                  rangeT("Dot spacing", "dotSpacing", 8, 64, "px", "dot-spacing"),
+                  rangeT("Dot opacity", "dotOpacity", 0, 100, "%", "dot-opacity"),
+                ]
+              : mode === "image"
+                ? [
+                    text("Background image URL", () => t.bgImage, (v) => setTheme("bgImage", v.trim()), { placeholder: "https://…/bg.jpg", testid: "bg-image" }),
+                    segmented("Image fit", [["cover", "Cover"], ["contain", "Contain"], ["repeat", "Repeat"]], () => r.bgImageFit, (v) => setTheme("bgImageFit", v), "bg-fit"),
+                    rangeT("Image blur", "bgImageBlur", 0, 24, "px", "bg-blur"),
+                    h("div", { class: "st-colors" }, colorField("Overlay tint", "bgOverlayColor"), colorField("Fallback (bgColor)", "bg")),
+                    rangeT("Overlay opacity", "bgOverlayOpacity", 0, 90, "%", "bg-overlay"),
+                  ]
+                : [h("div", { class: "st-colors" }, colorField("Page background (bgColor)", "bg"))];
+
+    const contrast = h("div", { class: "st-contrast", "data-testid": "contrast" });
+    contrastEl = contrast;
+    queueMicrotask(refreshContrast);
+
+    const ta = h("textarea", {
+      class: "st-input st-code",
+      rows: 7,
+      spellcheck: false,
+      placeholder: "/* scoped to your page */\n.sp-title { letter-spacing: -0.02em; }\n.sp-nft:hover { transform: rotate(-1deg); }",
+      value: t.customCss,
+      "data-testid": "custom-css",
+    });
+    ta.addEventListener("input", () => setTheme("customCss", ta.value));
+    const fontSel = h("select", { class: "st-input", "data-testid": "font" }, FONTS.map((f) => h("option", { value: f, selected: f === t.font }, f)));
+    fontSel.addEventListener("change", () => setTheme("font", fontSel.value));
+
     return [
-      h("h3", { class: "st-h" }, "Presets"),
-      h(
-        "div",
-        { class: "st-presets", "data-testid": "presets" },
-        Object.entries(PRESETS).map(([id, pr]) =>
+      sec("presets", "Presets & Quick Tools", [
+        h(
+          "div",
+          { class: "st-presets", "data-testid": "presets" },
+          Object.entries(PRESETS).map(([id, pr]) =>
+            h(
+              "button",
+              {
+                type: "button",
+                class: "st-preset" + (t.preset === id ? " on" : ""),
+                "data-preset": id,
+                style: { "--pb": pr.bg, "--pp": pr.primary, "--ps": pr.secondary, "--pt": pr.text, "--pf": "'" + pr.font + "'" },
+                onclick: () => {
+                  lastPreset = id;
+                  draft.theme = themeFromPreset(id, branding());
+                  schedule();
+                  renderPanel();
+                },
+              },
+              h("span", { class: "st-preset-swatch" }, h("i"), h("i"), h("i")),
+              h("span", { class: "st-preset-name" }, PRESET_LABELS[id]),
+              h("span", { class: "st-preset-tag" }, pr.bgStyle),
+            ),
+          ),
+        ),
+        h(
+          "div",
+          { class: "st-tools" },
           h(
             "button",
             {
               type: "button",
-              class: "st-preset" + (t.preset === id ? " on" : ""),
-              "data-preset": id,
-              style: { "--pb": pr.bg, "--pp": pr.primary, "--ps": pr.secondary, "--pt": pr.text, "--pf": "'" + pr.font + "'" },
+              class: "st-btn",
+              "data-testid": "randomize",
               onclick: () => {
-                draft.theme = themeFromPreset(id, { logoUrl: t.logoUrl, bannerUrl: t.bannerUrl, customCss: t.customCss, bgImage: t.bgImage });
+                draft.theme = { ...themeFromPreset(lastPreset, branding()), font: t.font, radius: t.radius, ...randomPalette() } as Theme;
                 schedule();
                 renderPanel();
               },
             },
-            h("span", { class: "st-preset-swatch" }, h("i"), h("i"), h("i")),
-            h("span", { class: "st-preset-name" }, PRESET_LABELS[id]),
+            "🎲 Randomize Palette",
+          ),
+          h(
+            "button",
+            {
+              type: "button",
+              class: "st-btn st-btn-ghost",
+              "data-testid": "reset-preset",
+              onclick: () => {
+                draft.theme = themeFromPreset(lastPreset, branding());
+                schedule();
+                renderPanel();
+                toast("Reset to " + PRESET_LABELS[lastPreset]);
+              },
+            },
+            "↺ Reset to " + PRESET_LABELS[lastPreset],
           ),
         ),
-      ),
-      h("h3", { class: "st-h" }, "Colors"),
-      h("div", { class: "st-colors" }, colorField("Background", "bg"), colorField("Card / Surface", "surface"), colorField("Primary accent", "primary"), colorField("Secondary accent", "secondary"), colorField("Text", "text"), colorField("Muted text", "muted")),
-      h("h3", { class: "st-h" }, "Typography & Shape"),
-      (() => {
-        const sel = h("select", { class: "st-input", "data-testid": "font" }, FONTS.map((f) => h("option", { value: f, selected: f === t.font }, f)));
-        sel.addEventListener("change", () => setTheme("font", sel.value));
-        return field("Font family", sel, "Loaded from Google Fonts");
-      })(),
-      range("Border radius", 0, 28, 1, () => t.radius, (v) => setTheme("radius", v), "px", "radius"),
-      segmented("Card style", [["glass", "Glass"], ["solid", "Solid"], ["outlined", "Outlined"]], () => t.cardStyle, (v) => setTheme("cardStyle", v), "card-style"),
-      segmented("Background", [["solid", "Solid"], ["gradient", "Gradient"], ["grid", "Grid"], ["image", "Image"]], () => t.bgStyle, (v) => setTheme("bgStyle", v), "bg-style"),
-      t.bgStyle === "image" ? text("Background image URL", () => t.bgImage, (v) => setTheme("bgImage", v), { placeholder: "https://…/bg.jpg" }) : null,
-      h("h3", { class: "st-h" }, "Hero banner"),
-      range("Hero height", 160, 420, 10, () => t.heroHeight, (v) => setTheme("heroHeight", v), "px"),
-      range("Overlay darkness", 0, 0.9, 0.05, () => t.heroOverlay, (v) => setTheme("heroOverlay", v)),
-      h("h3", { class: "st-h" }, "Custom CSS"),
-      (() => {
-        const ta = h("textarea", {
-          class: "st-input st-code",
-          rows: 7,
-          spellcheck: false,
-          placeholder: "/* scoped to your page */\n.sp-title { letter-spacing: -0.02em; }\n.sp-nft:hover { transform: rotate(-1deg); }",
-          value: t.customCss,
-          "data-testid": "custom-css",
-        });
-        ta.addEventListener("input", () => setTheme("customCss", ta.value));
-        return field("Custom CSS", ta, "Auto-scoped under .sp-root. @import is stripped.");
-      })(),
+      ]),
+      sec("background", "Page Background", [
+        segmented<BgStyle>(
+          "Mode",
+          [["solid", "Solid"], ["gradient", "Gradient"], ["mesh", "Aurora Mesh"], ["grid", "Cyber Grid"], ["dots", "Dot Matrix"], ["image", "Image"]],
+          () => r.bgStyle,
+          (v) => setTheme("bgStyle", v),
+          "bg-style",
+          "st-seg-wrap",
+        ),
+        ...modeControls,
+        toggleT("Noise / film grain overlay", "noiseEnabled", "noise"),
+        r.noiseEnabled ? rangeT("Grain opacity", "noiseOpacity", 0, 60, "%", "noise-opacity") : null,
+      ]),
+      sec("surfaces", "Surfaces & Borders", [
+        h("div", { class: "st-colors" }, colorField("Page background", "bg"), colorField("Card / Surface", "surface"), colorField("Elevated / Hover", "surfaceElevated"), colorField("Card border", "borderColor")),
+        rangeT("Surface opacity", "surfaceOpacity", 40, 100, "%", "surface-opacity"),
+        rangeT("Glass blur", "glassBlur", 0, 24, "px", "glass-blur"),
+        segmented("Card style", [["glass", "Glass"], ["solid", "Solid"], ["outlined", "Outlined"]], () => t.cardStyle, (v) => setTheme("cardStyle", v), "card-style"),
+        range("Border radius", 0, 28, 1, () => t.radius, (v) => setTheme("radius", v), "px", "radius"),
+      ]),
+      sec("buttons", "Buttons & Actions", [
+        h("div", { class: "st-colors" }, colorField("Primary accent", "primary"), colorField("Secondary accent", "secondary"), colorField("Primary button bg", "buttonPrimaryBg"), colorField("Primary button text", "buttonPrimaryText")),
+        contrast,
+        h("div", { class: "st-colors" }, colorField("Secondary button bg", "buttonSecondaryBg"), colorField("Secondary button text", "buttonSecondaryText"), colorField("Danger / Unstake", "dangerColor")),
+        segmented("Button style", [["solid", "Solid"], ["gradient", "Gradient"], ["outline", "Outline"]], () => r.buttonStyle, (v) => setTheme("buttonStyle", v), "btn-style"),
+      ]),
+      sec("type", "Typography, Rewards & Badges", [
+        field("Font family", fontSel, "Loaded from Google Fonts"),
+        h(
+          "div",
+          { class: "st-colors" },
+          colorField("Headings", "headingColor"),
+          colorField("Body text", "text"),
+          colorField("Muted labels", "muted"),
+          colorField("Pending rewards", "rewardColor"),
+          colorField("Multiplier badge bg", "badgeBg"),
+          colorField("Multiplier badge text", "badgeText"),
+          colorField("Chain / status pill bg", "pillBg"),
+          colorField("Chain / status pill text", "pillText"),
+        ),
+      ]),
+      sec("hero", "Hero Banner", [
+        colorField("Banner tint", "heroOverlayColor"),
+        range("Banner overlay opacity", 0, 0.9, 0.05, () => t.heroOverlay, (v) => setTheme("heroOverlay", v), "", "hero-overlay"),
+        range("Banner height", 140, 340, 10, () => t.heroHeight, (v) => setTheme("heroHeight", v), "px", "hero-height"),
+      ]),
+      sec("css", "Custom CSS", [field("Custom CSS", ta, "Auto-scoped under .sp-root. @import is stripped.")]),
     ];
   }
 
@@ -512,12 +679,13 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
 
   function importJson(raw: string) {
     try {
-      const obj = JSON.parse(raw) as Partial<Project> & Partial<Theme>;
+      const obj = JSON.parse(raw) as Partial<Project> & Record<string, unknown>;
       if (obj.theme && obj.slug) {
         Object.assign(draft, structuredClone(obj));
+        draft.theme = { ...themeFromPreset("midnight-neon"), ...normalizeThemeInput(obj.theme) } as Theme;
         slugTouched = true;
-      } else if (obj.primary && obj.bg) {
-        draft.theme = { ...draft.theme, ...(obj as Partial<Theme>) };
+      } else if (obj.primary || obj.bg || obj.bgColor) {
+        draft.theme = { ...draft.theme, ...normalizeThemeInput(obj) } as Theme;
       } else throw new Error("Not a BIG Staking theme or project");
       schedule();
       renderPanel();
@@ -572,6 +740,7 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
         ),
       ),
     );
+    contrastEl = null;
     const content = tab === "theme" ? themeTab() : tab === "brand" ? brandTab() : tab === "pool" ? poolTab() : exportTab();
     const scroll = panelBody.scrollTop;
     panelBody.replaceChildren(...(content.filter(Boolean) as Node[]));

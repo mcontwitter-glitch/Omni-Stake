@@ -14,6 +14,8 @@ import {
   validateProject,
   validateTheme,
   authMessage,
+  normalizeThemeInput,
+  themeFromPreset,
   type Project,
   type Theme,
 } from "../../shared/schema.ts";
@@ -238,6 +240,8 @@ export async function handle(req: Request, env: Env): Promise<Response> {
   if (path === "/api/projects" && req.method === "POST") {
     const body = await readJson<Partial<Project>>(req);
     if (!body) return json(req, env, { error: "invalid JSON" }, 400);
+    // unknown theme keys are dropped, aliases (bgColor, surfaceColor, …) mapped, missing base fields defaulted
+    body.theme = { ...themeFromPreset("midnight-neon"), ...normalizeThemeInput(body.theme) } as Theme;
     const errors = validateProject(body);
     if (errors.length) return json(req, env, { error: "validation failed", errors }, 422);
     const auth = await verifyAuth(req, env, "create", body.slug!);
@@ -281,14 +285,16 @@ export async function handle(req: Request, env: Env): Promise<Response> {
       if (!auth.ok) return json(req, env, { error: auth.error }, 401);
       if (!canEdit(auth, env, existing)) return json(req, env, { error: "not the project owner" }, 403);
       if (isTheme) {
-        const body = await readJson<Partial<Theme>>(req);
-        if (!body) return json(req, env, { error: "invalid JSON" }, 400);
+        const raw = await readJson<Record<string, unknown>>(req);
+        if (!raw) return json(req, env, { error: "invalid JSON" }, 400);
+        const body = normalizeThemeInput(raw);
         const errors = validateTheme(body);
         if (errors.length) return json(req, env, { error: "validation failed", errors }, 422);
         existing.theme = { ...existing.theme, ...body };
       } else {
         const body = await readJson<Partial<Project>>(req);
         if (!body) return json(req, env, { error: "invalid JSON" }, 400);
+        if (body.theme) body.theme = { ...existing.theme, ...normalizeThemeInput(body.theme) } as Theme;
         const merged = { ...existing, ...body, slug, owner: existing.owner, createdAt: existing.createdAt };
         const errors = validateProject(merged);
         if (errors.length) return json(req, env, { error: "validation failed", errors }, 422);

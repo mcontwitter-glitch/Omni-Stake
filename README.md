@@ -66,3 +66,12 @@ Auth headers: \`X-Wallet-Chain\` (evm\|solana), \`X-Wallet-Address\`, \`X-Wallet
 2. **Worker:** \`npx wrangler kv namespace create STAKING_KV\` → paste id into \`wrangler.toml\` → \`npx wrangler deploy\`.
 3. **Web:** \`VITE_API_BASE=https://<worker>.workers.dev npm run build\` → publish \`web/dist\` to Cloudflare Pages or GitHub Pages (Pages requires a public repo on the current GitHub plan).
 4. Mainnet only after testnet sign-off and an external audit.
+
+## Theme options (Founder Studio)
+- **Background modes:** solid · gradient (2/3 stops, angle) · aurora mesh (3 glows + intensity) · cyber grid (color/opacity/size) · dot matrix (color/spacing/opacity) · image (URL, cover/contain/repeat, blur, overlay tint + opacity), plus a noise/film-grain overlay.
+- **Hero:** tint color, overlay opacity, height.
+- **Surfaces:** bg, surface, elevated, border, surface opacity, glass blur, card style, radius.
+- **Buttons:** primary/secondary bg+text, danger, style (solid/gradient/outline), live WCAG contrast check.
+- **Typography & accents:** heading, text, muted, reward, badge bg/text, pill bg/text, font.
+- **Tools:** 9 presets, randomize palette, reset to preset, JSON import/export, custom CSS.
+All new fields are optional. Older themes fill in defaults from their base palette (`resolveTheme`).

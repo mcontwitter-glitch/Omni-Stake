@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { privateKeyToAccount } from "viem/accounts";
 import worker, { authMessage, base58Decode } from "../src/index.ts";
+import { contrastRatio, normalizeThemeInput, randomPalette, resolveTheme, themeFromPreset, validateTheme, PRESETS } from "../../shared/schema.ts";
 
 const dev = { DEV_MODE: "true" };
 const prod = {};
@@ -100,4 +101,50 @@ test("Solana ed25519 signature verification", async () => {
   const p = (await r.json()).project;
   assert.equal(p.owner, address);
   assert.equal(p.stakingMode, "freeze");
+});
+
+test("extended theme fields persist, validate, and alias keys normalise", async () => {
+  await call(dev, "POST", "/api/projects", { slug: "rich-theme", name: "Rich", chain: "solana" });
+  const ok = await call(dev, "PUT", "/api/projects/rich-theme/theme", {
+    bgStyle: "mesh", meshColor1: "#FF0000", meshIntensity: 70, bgGradientAngle: 270, bgGradientMidEnabled: true,
+    buttonPrimaryBg: "#112233", buttonPrimaryText: "#ffffff", buttonStyle: "outline", rewardColor: "#00ff88",
+    badgeBg: "#ffcc00", badgeText: "#000000", pillBg: "#222222", pillText: "#eeeeee", headingColor: "#fafafa",
+    noiseEnabled: true, noiseOpacity: 20, bgImageFit: "repeat", bgImageBlur: 8, bgOverlayOpacity: 40,
+    surfaceOpacity: 80, glassBlur: 12, dangerColor: "#ff0044", bgColor: "#010203", evil: "<script>",
+  });
+  assert.equal(ok.status, 200);
+  const th = (await ok.json()).project.theme;
+  assert.equal(th.meshColor1, "#ff0000"); // lowercased
+  assert.equal(th.bg, "#010203"); // alias bgColor -> bg
+  assert.equal(th.buttonStyle, "outline");
+  assert.equal(th.evil, undefined); // unknown keys dropped
+  const stored = await (await call(dev, "GET", "/api/projects/rich-theme/theme")).json();
+  assert.equal(stored.theme.rewardColor, "#00ff88");
+
+  for (const bad of [{ bgStyle: "plaid" }, { meshIntensity: 150 }, { gridSize: 10 }, { surfaceOpacity: 20 }, { buttonStyle: "neon" }, { badgeBg: "yellow" }, { noiseEnabled: "yes" }, { bgImageFit: "stretch" }]) {
+    const r = await call(dev, "PUT", "/api/projects/rich-theme/theme", bad);
+    assert.equal(r.status, 422, JSON.stringify(bad));
+  }
+});
+
+test("legacy v1 theme JSON still validates and resolves with defaults", () => {
+  const legacy = { preset: "x", bg: "#07070f", surface: "#12122a", primary: "#7c5cff", secondary: "#00e5ff", text: "#eef0ff", muted: "#8b8fb5", font: "Inter", radius: 12, cardStyle: "glass", bgStyle: "gradient", bgImage: "", heroHeight: 260, heroOverlay: 0.4, logoUrl: "", bannerUrl: "", customCss: "" } as const;
+  assert.deepEqual(validateTheme(legacy), []);
+  const r = resolveTheme({ ...legacy });
+  assert.equal(r.buttonPrimaryBg, "#7c5cff");
+  assert.equal(r.surfaceOpacity, 62);
+  assert.equal(r.meshIntensity, 45);
+  assert.deepEqual(validateTheme(r), []);
+});
+
+test("9 presets, randomizer and contrast helper are sane", () => {
+  assert.equal(Object.keys(PRESETS).length, 9);
+  for (const id of Object.keys(PRESETS)) assert.deepEqual(validateTheme(resolveTheme(themeFromPreset(id))), [], id);
+  for (let i = 0; i < 25; i++) {
+    const t = resolveTheme({ ...themeFromPreset("midnight-neon"), ...randomPalette(i / 25 + 0.01) });
+    assert.deepEqual(validateTheme(t), []);
+    assert.ok(contrastRatio(t.text, t.bg) >= 4.5, "text contrast " + i);
+  }
+  assert.ok(Math.abs(contrastRatio("#000000", "#ffffff") - 21) < 0.01);
+  assert.deepEqual(normalizeThemeInput({ surfaceColor: "#ABCDEF", nope: 1 }), { surface: "#abcdef" });
 });

@@ -4,7 +4,9 @@ export type ChainId = "solana" | "apechain" | "bnb" | "ethereum" | "base" | "arb
 export type ChainType = "solana" | "evm";
 export type StakingMode = "freeze" | "vault";
 export type CardStyle = "glass" | "solid" | "outlined";
-export type BgStyle = "solid" | "gradient" | "grid" | "image";
+export type BgStyle = "solid" | "gradient" | "mesh" | "grid" | "dots" | "image";
+export type BgImageFit = "cover" | "contain" | "repeat";
+export type ButtonStyle = "solid" | "gradient" | "outline";
 
 export interface ChainInfo {
   id: ChainId;
@@ -25,7 +27,13 @@ export const CHAINS: Record<ChainId, ChainInfo> = {
   arbitrum: { id: "arbitrum", name: "Arbitrum", type: "evm", evmChainId: 42161, native: "ETH", explorer: "https://arbiscan.io", color: "#28a0f0" },
 };
 
-export interface Theme {
+/**
+ * Founder theme. The first block is the original (v1) schema and stays required; everything in
+ * ThemeExtras is optional and resolved from the base colours by resolveTheme(), so older theme
+ * JSONs keep working unchanged. Aliases: bgColor = bg, surfaceColor = surface, textColor = text,
+ * mutedColor = muted (accepted on import / API via normalizeThemeInput).
+ */
+export interface Theme extends Partial<ThemeExtras> {
   preset: string;
   bg: string;
   surface: string;
@@ -43,6 +51,227 @@ export interface Theme {
   logoUrl: string;
   bannerUrl: string;
   customCss: string;
+}
+
+export interface ThemeExtras {
+  // page background
+  bgGradientAngle: number; // 0-360 deg
+  bgGradientMid: string;
+  bgGradientMidEnabled: boolean;
+  bgGradientEnd: string;
+  meshColor1: string;
+  meshColor2: string;
+  meshColor3: string;
+  meshIntensity: number; // 0-100 %
+  gridColor: string;
+  gridOpacity: number; // 0-100 %
+  gridSize: number; // 24-96 px
+  dotColor: string;
+  dotSpacing: number; // 8-64 px
+  dotOpacity: number; // 0-100 %
+  bgImageFit: BgImageFit;
+  bgImageBlur: number; // 0-24 px
+  bgOverlayColor: string;
+  bgOverlayOpacity: number; // 0-90 %
+  noiseEnabled: boolean;
+  noiseOpacity: number; // 0-100 %
+  // hero
+  heroOverlayColor: string;
+  // surfaces & borders
+  surfaceElevated: string;
+  borderColor: string;
+  surfaceOpacity: number; // 40-100 %
+  glassBlur: number; // 0-24 px
+  // buttons & actions
+  buttonPrimaryBg: string;
+  buttonPrimaryText: string;
+  buttonSecondaryBg: string;
+  buttonSecondaryText: string;
+  dangerColor: string;
+  buttonStyle: ButtonStyle;
+  // typography, rewards & badges
+  headingColor: string;
+  rewardColor: string;
+  badgeBg: string;
+  badgeText: string;
+  pillBg: string;
+  pillText: string;
+}
+
+export type ResolvedTheme = Theme & ThemeExtras;
+
+export const EXTRA_COLOR_KEYS = [
+  "bgGradientMid", "bgGradientEnd", "meshColor1", "meshColor2", "meshColor3", "gridColor", "dotColor",
+  "bgOverlayColor", "heroOverlayColor", "surfaceElevated", "borderColor", "buttonPrimaryBg", "buttonPrimaryText",
+  "buttonSecondaryBg", "buttonSecondaryText", "dangerColor", "headingColor", "rewardColor", "badgeBg", "badgeText",
+  "pillBg", "pillText",
+] as const;
+
+/** Numeric extras with their allowed [min, max]. */
+export const EXTRA_RANGES: Record<string, [number, number]> = {
+  bgGradientAngle: [0, 360],
+  meshIntensity: [0, 100],
+  gridOpacity: [0, 100],
+  gridSize: [24, 96],
+  dotSpacing: [8, 64],
+  dotOpacity: [0, 100],
+  bgImageBlur: [0, 24],
+  bgOverlayOpacity: [0, 90],
+  noiseOpacity: [0, 100],
+  surfaceOpacity: [40, 100],
+  glassBlur: [0, 24],
+};
+
+// ---------------------------------------------------------------- colour helpers
+
+export function hexToRgb(hex: string): [number, number, number] {
+  const m = /^#?([0-9a-f]{6})$/i.exec(hex || "");
+  const n = m ? parseInt(m[1], 16) : 0;
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+export function rgbToHex(r: number, g: number, b: number): string {
+  return "#" + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, "0")).join("");
+}
+
+export function rgba(hex: string, alpha: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return "rgba(" + r + ", " + g + ", " + b + ", " + Math.max(0, Math.min(1, alpha)).toFixed(3) + ")";
+}
+
+/** Mix hex a toward hex b by t (0-1). */
+export function mixHex(a: string, b: string, t: number): string {
+  const x = hexToRgb(a);
+  const y = hexToRgb(b);
+  return rgbToHex(x[0] + (y[0] - x[0]) * t, x[1] + (y[1] - x[1]) * t, x[2] + (y[2] - x[2]) * t);
+}
+
+export function hslToHex(h: number, s: number, l: number): string {
+  h = ((h % 360) + 360) % 360;
+  s /= 100;
+  l /= 100;
+  const k = (n: number) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return rgbToHex(f(0) * 255, f(8) * 255, f(4) * 255);
+}
+
+function luminance(hex: string): number {
+  const [r, g, b] = hexToRgb(hex).map((v) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/** WCAG 2.x contrast ratio (1-21). */
+export function contrastRatio(a: string, b: string): number {
+  const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+  return (x + 0.05) / (y + 0.05);
+}
+
+export function contrastGrade(ratio: number): "AAA" | "AA" | "AA Large" | "Low" {
+  return ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : ratio >= 3 ? "AA Large" : "Low";
+}
+
+export function isLight(hex: string): boolean {
+  return luminance(hex) > 0.4;
+}
+
+/** Fill every optional field from the base palette (explicit founder values always win). */
+export function resolveTheme(t: Theme): ResolvedTheme {
+  const light = isLight(t.bg);
+  const d: ThemeExtras = {
+    bgGradientAngle: 135,
+    bgGradientMid: t.secondary,
+    bgGradientMidEnabled: false,
+    bgGradientEnd: mixHex(t.bg, t.primary, 0.35),
+    meshColor1: t.primary,
+    meshColor2: t.secondary,
+    meshColor3: mixHex(t.primary, t.secondary, 0.5),
+    meshIntensity: 45,
+    gridColor: t.primary,
+    gridOpacity: 14,
+    gridSize: 32,
+    dotColor: t.muted,
+    dotSpacing: 22,
+    dotOpacity: 35,
+    bgImageFit: "cover",
+    bgImageBlur: 0,
+    bgOverlayColor: t.bg,
+    bgOverlayOpacity: 55,
+    noiseEnabled: false,
+    noiseOpacity: 18,
+    heroOverlayColor: "#000000",
+    surfaceElevated: mixHex(t.surface, t.text, 0.07),
+    borderColor: mixHex(t.surface, t.text, light ? 0.14 : 0.16),
+    surfaceOpacity: t.cardStyle === "glass" ? 62 : 100,
+    glassBlur: 16,
+    buttonPrimaryBg: t.primary,
+    buttonPrimaryText: isLight(t.primary) ? mixHex(t.bg, "#000000", light ? 0.9 : 0) : "#ffffff",
+    buttonSecondaryBg: mixHex(t.surface, t.text, 0.06),
+    buttonSecondaryText: t.text,
+    dangerColor: "#ff4d5e",
+    buttonStyle: "gradient",
+    headingColor: t.text,
+    rewardColor: t.primary,
+    badgeBg: t.secondary,
+    badgeText: isLight(t.secondary) ? "#0b0b12" : "#ffffff",
+    pillBg: mixHex(t.surface, t.text, 0.04),
+    pillText: t.text,
+  };
+  const out = { ...d } as ResolvedTheme;
+  for (const [k, v] of Object.entries(t)) if (v !== undefined && v !== null) (out as unknown as Record<string, unknown>)[k] = v;
+  return out;
+}
+
+const THEME_KEYS = new Set<string>([
+  "preset", "bg", "surface", "primary", "secondary", "text", "muted", "font", "radius", "cardStyle", "bgStyle", "bgImage",
+  "heroHeight", "heroOverlay", "logoUrl", "bannerUrl", "customCss", ...EXTRA_COLOR_KEYS, ...Object.keys(EXTRA_RANGES),
+  "bgGradientMidEnabled", "bgImageFit", "noiseEnabled", "buttonStyle",
+]);
+const THEME_ALIASES: Record<string, string> = { bgColor: "bg", surfaceColor: "surface", textColor: "text", mutedColor: "muted" };
+
+/** Accept untrusted theme JSON (incl. alias keys), keep only known keys, lowercase hex colours. */
+export function normalizeThemeInput(input: unknown): Partial<Theme> {
+  const out: Record<string, unknown> = {};
+  if (!input || typeof input !== "object") return out;
+  for (const [rawKey, v] of Object.entries(input as Record<string, unknown>)) {
+    const k = THEME_ALIASES[rawKey] ?? rawKey;
+    if (!THEME_KEYS.has(k) || v === undefined) continue;
+    out[k] = typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v) ? v.toLowerCase() : v;
+  }
+  return out as Partial<Theme>;
+}
+
+/** Cohesive random palette (dark or light) + a random rich background mode. */
+export function randomPalette(seed = Math.random()): Partial<Theme> {
+  const rnd = (() => {
+    let x = Math.floor(seed * 2 ** 31) || 1;
+    return () => ((x = (x * 48271) % 2147483647) / 2147483647);
+  })();
+  const hue = Math.floor(rnd() * 360);
+  const light = rnd() < 0.3;
+  const harmony = [150, 180, 210, 40, -40][Math.floor(rnd() * 5)];
+  const primary = hslToHex(hue, 80 + rnd() * 15, light ? 48 : 60);
+  const secondary = hslToHex(hue + harmony, 75 + rnd() * 20, light ? 45 : 62);
+  const bg = light ? hslToHex(hue, 30, 96) : hslToHex(hue, 35, 5 + rnd() * 3);
+  const surface = light ? "#ffffff" : hslToHex(hue, 30, 11 + rnd() * 3);
+  const modes: BgStyle[] = ["mesh", "gradient", "grid", "dots", "mesh"];
+  return {
+    preset: "custom",
+    bg,
+    surface,
+    primary,
+    secondary,
+    text: light ? hslToHex(hue, 40, 10) : hslToHex(hue, 30, 94),
+    muted: light ? hslToHex(hue, 15, 42) : hslToHex(hue, 18, 64),
+    bgStyle: modes[Math.floor(rnd() * modes.length)],
+    cardStyle: light ? "solid" : rnd() < 0.6 ? "glass" : "outlined",
+    bgGradientAngle: Math.floor(rnd() * 360),
+    bgGradientMidEnabled: rnd() < 0.5,
+    meshIntensity: 35 + Math.floor(rnd() * 40),
+  };
 }
 
 export interface MultiplierTier {
@@ -103,7 +332,9 @@ export const FONTS = [
   "Poppins",
 ];
 
-export const PRESETS: Record<string, Omit<Theme, "logoUrl" | "bannerUrl" | "customCss" | "bgImage">> = {
+export type PresetTheme = Omit<Theme, "logoUrl" | "bannerUrl" | "customCss" | "bgImage">;
+
+export const PRESETS: Record<string, PresetTheme> = {
   "midnight-neon": {
     preset: "midnight-neon",
     bg: "#07070f",
@@ -115,9 +346,10 @@ export const PRESETS: Record<string, Omit<Theme, "logoUrl" | "bannerUrl" | "cust
     font: "Space Grotesk",
     radius: 16,
     cardStyle: "glass",
-    bgStyle: "gradient",
+    bgStyle: "mesh",
     heroHeight: 260,
     heroOverlay: 0.45,
+    meshIntensity: 40,
   },
   "clean-studio": {
     preset: "clean-studio",
@@ -148,6 +380,11 @@ export const PRESETS: Record<string, Omit<Theme, "logoUrl" | "bannerUrl" | "cust
     bgStyle: "gradient",
     heroHeight: 280,
     heroOverlay: 0.55,
+    bgGradientAngle: 160,
+    bgGradientEnd: "#2a1f0c",
+    buttonStyle: "solid",
+    buttonPrimaryText: "#0b0906",
+    badgeText: "#0b0906",
   },
   "retro-terminal": {
     preset: "retro-terminal",
@@ -163,6 +400,11 @@ export const PRESETS: Record<string, Omit<Theme, "logoUrl" | "bannerUrl" | "cust
     bgStyle: "grid",
     heroHeight: 200,
     heroOverlay: 0.6,
+    buttonStyle: "outline",
+    noiseEnabled: true,
+    noiseOpacity: 22,
+    buttonPrimaryText: "#020a02",
+    badgeText: "#020a02",
   },
   "vapor-sunset": {
     preset: "vapor-sunset",
@@ -175,9 +417,101 @@ export const PRESETS: Record<string, Omit<Theme, "logoUrl" | "bannerUrl" | "cust
     font: "Outfit",
     radius: 24,
     cardStyle: "glass",
-    bgStyle: "gradient",
+    bgStyle: "mesh",
     heroHeight: 300,
     heroOverlay: 0.35,
+    meshColor3: "#7b2ff7",
+    meshIntensity: 55,
+  },
+  "emerald-cyber": {
+    preset: "emerald-cyber",
+    bg: "#03110c",
+    surface: "#082019",
+    primary: "#10f5a0",
+    secondary: "#00c2ff",
+    text: "#e6fff5",
+    muted: "#6fa894",
+    font: "Sora",
+    radius: 10,
+    cardStyle: "glass",
+    bgStyle: "dots",
+    heroHeight: 240,
+    heroOverlay: 0.5,
+    dotColor: "#10f5a0",
+    dotSpacing: 20,
+    dotOpacity: 22,
+    buttonPrimaryText: "#03110c",
+    rewardColor: "#10f5a0",
+    badgeText: "#03110c",
+  },
+  "crimson-forge": {
+    preset: "crimson-forge",
+    bg: "#120405",
+    surface: "#1f0a0c",
+    primary: "#ff3b3b",
+    secondary: "#ff9f1c",
+    text: "#fff1ec",
+    muted: "#b07c76",
+    font: "Bebas Neue",
+    radius: 4,
+    cardStyle: "solid",
+    bgStyle: "gradient",
+    heroHeight: 260,
+    heroOverlay: 0.5,
+    bgGradientAngle: 200,
+    bgGradientMidEnabled: true,
+    bgGradientMid: "#3a0a0e",
+    bgGradientEnd: "#120405",
+    noiseEnabled: true,
+    noiseOpacity: 16,
+    buttonStyle: "solid",
+    rewardColor: "#ff9f1c",
+    dangerColor: "#ff9f1c",
+  },
+  "arctic-glass": {
+    preset: "arctic-glass",
+    bg: "#eaf4fb",
+    surface: "#ffffff",
+    primary: "#2b7cff",
+    secondary: "#7fd8ff",
+    text: "#0c1d33",
+    muted: "#5b7290",
+    font: "Outfit",
+    radius: 20,
+    cardStyle: "glass",
+    bgStyle: "mesh",
+    heroHeight: 240,
+    heroOverlay: 0.1,
+    meshColor1: "#9ccfff",
+    meshColor2: "#c9f1ff",
+    meshColor3: "#d9d2ff",
+    meshIntensity: 75,
+    surfaceOpacity: 70,
+    glassBlur: 20,
+    heroOverlayColor: "#ffffff",
+    buttonPrimaryText: "#ffffff",
+    badgeText: "#0c1d33",
+  },
+  "solar-flare": {
+    preset: "solar-flare",
+    bg: "#140a00",
+    surface: "#22140a",
+    primary: "#ffb000",
+    secondary: "#ff5e00",
+    text: "#fff6e5",
+    muted: "#bf9c73",
+    font: "Syne",
+    radius: 18,
+    cardStyle: "glass",
+    bgStyle: "mesh",
+    heroHeight: 280,
+    heroOverlay: 0.4,
+    meshColor1: "#ff5e00",
+    meshColor2: "#ffb000",
+    meshColor3: "#ff2d55",
+    meshIntensity: 50,
+    buttonPrimaryText: "#140a00",
+    badgeText: "#140a00",
   },
 };
 
@@ -187,6 +521,10 @@ export const PRESET_LABELS: Record<string, string> = {
   "obsidian-gold": "Obsidian Gold",
   "retro-terminal": "Retro Terminal",
   "vapor-sunset": "Vapor Sunset",
+  "emerald-cyber": "Emerald Cyber",
+  "crimson-forge": "Crimson Forge",
+  "arctic-glass": "Arctic Glass",
+  "solar-flare": "Solar Flare",
 };
 
 export function themeFromPreset(id: string, base?: Partial<Theme>): Theme {
@@ -217,17 +555,27 @@ export function slugify(s: string): string {
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 
-/** Validate & normalise an untrusted theme. Returns errors (empty = ok). */
+/** Validate an untrusted (normalised) theme. Returns errors (empty = ok). */
 export function validateTheme(t: Partial<Theme>): string[] {
   const e: string[] = [];
-  for (const k of ["bg", "surface", "primary", "secondary", "text", "muted"] as const) {
-    if (t[k] !== undefined && !HEX.test(String(t[k]))) e.push("theme." + k + " must be #rrggbb");
+  for (const k of ["bg", "surface", "primary", "secondary", "text", "muted", ...EXTRA_COLOR_KEYS] as const) {
+    const v = (t as Record<string, unknown>)[k];
+    if (v !== undefined && !HEX.test(String(v))) e.push("theme." + k + " must be #rrggbb");
+  }
+  for (const [k, [lo, hi]] of Object.entries(EXTRA_RANGES)) {
+    const v = (t as Record<string, unknown>)[k];
+    if (v !== undefined && !(typeof v === "number" && v >= lo && v <= hi)) e.push("theme." + k + " must be " + lo + "-" + hi);
+  }
+  for (const k of ["bgGradientMidEnabled", "noiseEnabled"] as const) {
+    if (t[k] !== undefined && typeof t[k] !== "boolean") e.push("theme." + k + " must be boolean");
   }
   if (t.radius !== undefined && !(t.radius >= 0 && t.radius <= 28)) e.push("theme.radius must be 0-28");
   if (t.heroOverlay !== undefined && !(t.heroOverlay >= 0 && t.heroOverlay <= 1)) e.push("theme.heroOverlay must be 0-1");
   if (t.heroHeight !== undefined && !(t.heroHeight >= 120 && t.heroHeight <= 520)) e.push("theme.heroHeight must be 120-520");
   if (t.cardStyle !== undefined && !["glass", "solid", "outlined"].includes(t.cardStyle)) e.push("theme.cardStyle invalid");
-  if (t.bgStyle !== undefined && !["solid", "gradient", "grid", "image"].includes(t.bgStyle)) e.push("theme.bgStyle invalid");
+  if (t.bgStyle !== undefined && !["solid", "gradient", "mesh", "grid", "dots", "image"].includes(t.bgStyle)) e.push("theme.bgStyle invalid");
+  if (t.bgImageFit !== undefined && !["cover", "contain", "repeat"].includes(t.bgImageFit)) e.push("theme.bgImageFit invalid");
+  if (t.buttonStyle !== undefined && !["solid", "gradient", "outline"].includes(t.buttonStyle)) e.push("theme.buttonStyle invalid");
   if (t.customCss !== undefined && String(t.customCss).length > 20_000) e.push("theme.customCss too long (20k max)");
   for (const k of ["logoUrl", "bannerUrl", "bgImage"] as const) {
     const v = t[k];

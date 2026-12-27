@@ -332,7 +332,7 @@ export function mountPortal(host: HTMLElement, initial: Project, opts: PortalOpt
           ),
           tab === "wallet"
             ? h("button", { class: "sp-btn sp-btn-primary", "data-testid": "stake", disabled: !sel.size || st().busy, onclick: doStake }, "Stake" + (sel.size ? " " + sel.size : ""))
-            : h("button", { class: "sp-btn sp-btn-primary", "data-testid": "unstake", disabled: !sel.size || st().busy, onclick: doUnstake }, "Unstake" + (sel.size ? " " + sel.size : "")),
+            : h("button", { class: "sp-btn sp-btn-danger", "data-testid": "unstake", disabled: !sel.size || st().busy, onclick: doUnstake }, "Unstake" + (sel.size ? " " + sel.size : "")),
         ),
       ),
       ids.length
