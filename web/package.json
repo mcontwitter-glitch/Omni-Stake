@@ -1,0 +1,17 @@
+{
+  "name": "big-staking-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 4177",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 4177 --strictPort",
+    "verify": "node scripts/verify.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.64.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

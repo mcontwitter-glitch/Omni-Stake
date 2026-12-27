@@ -1,0 +1,19 @@
+[toolchain]
+anchor_version = "0.31.1"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+nft_staking = "3jaWvkLtXrtUwXaAHUafKbJ4iBrjDKEFPAqHgu8vuagH"
+
+[programs.devnet]
+nft_staking = "3jaWvkLtXrtUwXaAHUafKbJ4iBrjDKEFPAqHgu8vuagH"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "cargo test -p nft_staking"

@@ -1,0 +1,27 @@
+[package]
+name = "nft_staking"
+version = "0.1.0"
+description = "BIG Staking - multi-tenant NFT staking (FreezeDelegate non-custodial or Vault custodial)"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "nft_staking"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+custom-heap = []
+custom-panic = []
+anchor-debug = []
+
+[dependencies]
+anchor-lang = { version = "0.31.1", features = ["init-if-needed"] }
+anchor-spl = { version = "0.31.1" }
+
+[lints.rust]
+unexpected_cfgs = { level = "allow" }

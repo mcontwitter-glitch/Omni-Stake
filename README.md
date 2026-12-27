@@ -1,0 +1,68 @@
+# BIG Staking
+
+Standalone, multi-tenant NFT staking platform for **Solana and EVM** (SolSuite-style), with a live **Founder UI Studio** so every project gets its own branded staking page.
+
+\`\`\`
+big-staking/
+├── contracts-evm/        Foundry: MultiCollectionStaking.sol (one singleton, any founder opens a pool in 1 tx)
+│   ├── src/MultiCollectionStaking.sol
+│   ├── test/MultiCollectionStaking.t.sol   (35 tests incl. fuzz)
+│   └── script/Deploy.s.sol                 (treasury = 0xca89…a475)
+├── contracts-solana/     Anchor 0.31: nft_staking program (FreezeDelegate non-custodial or Vault)
+│   └── programs/nft_staking/src/{lib.rs, math.rs, metadata.rs}
+├── worker/               Cloudflare Worker API (KV + in-memory fallback, wallet-signature auth)
+├── shared/schema.ts      Project / theme schema, 5 presets, chains, seeds (used by worker + web)
+├── web/                  Vanilla TypeScript + Vite + CSS (no React)
+│   ├── src/portal.ts     Branded staking page (#/s/:slug)
+│   ├── src/studio.ts     Founder Studio (#/admin, #/admin/:slug)
+│   ├── src/home.ts       Directory (#/)
+│   ├── src/wallets.ts    Wallet Standard (Solflare/Backpack/…) + EIP-6963 discovery, no vendor SDKs
+│   └── scripts/verify.mjs  Playwright checks + screenshots → ../preview/
+└── scripts/              setup-evm-libs.sh, verify-all.sh
+\`\`\`
+
+## Contracts
+
+### EVM — \`MultiCollectionStaking\`
+* ERC-721 → ERC-20 rewards, accrued **per second** with a per-pool accumulator (emission changes are never retroactive).
+* Per-token **multipliers** in bps (default 10000 = 1.0x, max 100000 = 10x); batch-set for 1:1s / rare traits.
+* \`batchStake\`, \`batchUnstake\`, \`claimRewards\`, \`pendingRewards\`, \`stakedTokensOf\`.
+* Flat **fee per NFT, capped per tx** (\`quoteFee(n) = min(n·feePerNftWei, maxFeePerTxWei)\`), sent to \`platformTreasury\`; overpayment refunded; hard ceiling 0.01/NFT.
+* Founder controls: \`fundRewards\` (anyone can top up), \`setDailyEmission\`, \`setTokenMultipliers\`, \`setLockup\`, \`setPaused\`, \`withdrawUnusedRewards\`, \`transferPoolAdmin\`.
+* Safety: ReentrancyGuard, SafeERC20, balance-delta funding, underfunded claims carry over (\`unclaimed\`) instead of being lost, direct safe-transfers rejected, **\`emergencyUnstake\`** always available (fee-free; forfeits rewards; lockup lifted when paused or vault empty).
+
+### Solana — \`nft_staking\` (Anchor 0.31)
+* \`initialize_platform\` / \`update_platform\` — treasury, \`fee_per_nft_lamports\`, \`max_fee_per_tx_lamports\`.
+* \`create_pool\` — verified collection **or** verified creator, SPL reward vault PDA, \`daily_emission_per_nft\`, \`lockup_seconds\`, \`staking_mode\` = \`FreezeDelegate\` (non-custodial: SPL approve + Metaplex freeze/thaw via delegate PDA) or \`Vault\` (pool-owned ATA).
+* \`fund_rewards\`, \`set_pool_config\`, \`set_rarity_multiplier\` (PDA per mint), \`withdraw_unused_rewards\`.
+* \`stake_nft\`, \`claim_rewards\`, \`unstake_nft\`, \`emergency_unstake\`.
+* Fee cap across a batched tx is enforced with **instruction-sysvar introspection** (each fee-bearing ix pays only its marginal share of \`min(n·fee, cap)\`).
+* Metaplex metadata parsed in-program (no mpl crate). Program ID (local keypair, not deployed): \`3jaWvkLtXrtUwXaAHUafKbJ4iBrjDKEFPAqHgu8vuagH\`.
+
+## Run locally
+\`\`\`bash
+./scripts/setup-evm-libs.sh                   # first time (OZ v5.0.2 + forge-std into contracts-evm/lib)
+(cd worker && npm i) && (cd web && npm i)
+./scripts/verify-all.sh                       # forge test, cargo test, build-sbf, worker tests, web build, Playwright
+
+cd web && npm run dev                         # http://localhost:4177
+cd worker && npm run dev                      # http://localhost:8788 (DEV_MODE, in-memory KV)
+VITE_API_BASE=http://localhost:8788 npm run dev   # web talking to the local API
+\`\`\`
+
+## API
+| Method | Path | Notes |
+|---|---|---|
+| GET | \`/api/projects?chain=solana\|evm\|<chainId>\` | list |
+| GET | \`/api/projects/:slug\` | full config + theme |
+| POST | \`/api/projects\` | create (signed) |
+| PUT | \`/api/projects/:slug\` | update (owner/admin) |
+| PUT | \`/api/projects/:slug/theme\` | theme only (owner/admin) |
+
+Auth headers: \`X-Wallet-Chain\` (evm\|solana), \`X-Wallet-Address\`, \`X-Wallet-Timestamp\` (±10 min), \`X-Wallet-Signature\` over \`authMessage(action, slug, timestamp)\` — EIP-191 (viem) or ed25519 (WebCrypto). \`DEV_MODE=true\` skips signatures for local preview only.
+
+## Deploy (only after go-ahead)
+1. **Testnet first.** EVM: \`forge script script/Deploy.s.sol --rpc-url <testnet> --account <keystore> --broadcast\` (Curtis / BSC testnet / Sepolia / Base Sepolia / Arb Sepolia). Solana: \`solana config set -ud && anchor deploy\` (or \`solana program deploy target/deploy/nft_staking.so\`), then \`initialize_platform\`.
+2. **Worker:** \`npx wrangler kv namespace create STAKING_KV\` → paste id into \`wrangler.toml\` → \`npx wrangler deploy\`.
+3. **Web:** \`VITE_API_BASE=https://<worker>.workers.dev npm run build\` → publish \`web/dist\` to Cloudflare Pages or GitHub Pages (Pages requires a public repo on the current GitHub plan).
+4. Mainnet only after testnet sign-off and an external audit.

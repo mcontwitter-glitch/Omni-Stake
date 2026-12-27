@@ -1,0 +1,20 @@
+name = "big-staking-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Create with: npx wrangler kv namespace create STAKING_KV  (then paste the id below)
+# Without a KV binding the worker falls back to seeded in-memory storage (local preview).
+# [[kv_namespaces]]
+# binding = "STAKING_KV"
+# id = "<your-kv-namespace-id>"
+
+[vars]
+DEV_MODE = "false"
+ADMIN_ADDRESSES = "0xca89ae48a5c61d13e78236daa4ac29ee588ea475"
+ALLOWED_ORIGINS = "*"
+
+[env.dev.vars]
+DEV_MODE = "true"
+ADMIN_ADDRESSES = "0xca89ae48a5c61d13e78236daa4ac29ee588ea475"
+ALLOWED_ORIGINS = "*"

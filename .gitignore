@@ -1,0 +1,18 @@
+node_modules/
+dist/
+preview/
+.wrangler/
+.env
+.env.*
+*.log
+
+# Foundry
+contracts-evm/out/
+contracts-evm/cache/
+contracts-evm/broadcast/
+contracts-evm/lib/
+
+# Anchor / Solana (target/deploy holds the program keypair — never commit it)
+contracts-solana/target/
+contracts-solana/.anchor/
+test-ledger/
