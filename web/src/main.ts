@@ -12,7 +12,7 @@ function nav(active: string) {
   return h(
     "nav",
     { class: "topnav" },
-    h("a", { class: "brand", href: "#/" }, h("span", { class: "brand-mark" }, "B"), "BIG Staking"),
+    h("a", { class: "brand", href: "#/" }, h("span", { class: "brand-mark" }, "O"), "OmniStake"),
     h(
       "div",
       { class: "topnav-links" },
@@ -38,7 +38,7 @@ async function route() {
     }
     document.title = p.name + " Staking";
     const host = h("div", { class: "portal-page" });
-    app.replaceChildren(host, h("a", { class: "floating-home", href: "#/" }, "← BIG Staking"));
+    app.replaceChildren(host, h("a", { class: "floating-home", href: "#/" }, "← OmniStake"));
     const handle = mountPortal(host, p);
     cleanup = () => handle.destroy();
     return;
@@ -46,7 +46,7 @@ async function route() {
 
   if (parts[0] === "admin") {
     document.body.className = "route-admin";
-    document.title = "Founder Studio — BIG Staking";
+    document.title = "Founder Studio — OmniStake";
     const p = parts[1] ? await getProject(decodeURIComponent(parts[1])) : null;
     const host = h("div", { class: "studio-page" });
     app.replaceChildren(nav("admin"), host);
@@ -55,7 +55,7 @@ async function route() {
   }
 
   document.body.className = "route-home";
-  document.title = "BIG Staking — Multichain NFT Staking";
+  document.title = "OmniStake — Multichain NFT Staking";
   const host = h("div");
   app.replaceChildren(nav("home"), host);
   await mountHome(host);

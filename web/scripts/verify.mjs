@@ -35,9 +35,9 @@ check("chain filter tabs", sol === 1 && evm === 1, "solana=" + sol + " evm=" + e
 check("launch CTA present", (await page.locator("[data-testid=cta-launch]").count()) === 1);
 
 // ---------------------------------------------------------------- 2. branded portal
-await page.goto(BASE + "#/s/lil-foots", { waitUntil: "networkidle" });
+await page.goto(BASE + "#/s/apex-mechs", { waitUntil: "networkidle" });
 await page.waitForSelector(".sp-root .sp-title");
-check("portal title", (await page.textContent(".sp-title")) === "Lil Foots");
+check("portal title", (await page.textContent(".sp-title")) === "Apex Mechs");
 const primary = await cssVar(".sp-root", "--sp-primary");
 check("portal custom theme applied (--sp-primary)", primary === "#ff4fa3", primary);
 const font = await page.$eval(".sp-root", (el) => getComputedStyle(el).fontFamily);
@@ -66,7 +66,7 @@ await page.click("[data-testid=claim]");
 await page.waitForSelector(".toast-ok >> text=Claimed");
 const afterClaim = Number(await page.textContent('[data-pending="total"]'));
 check("claim pays out and resets pending", beforeClaim > 100 && afterClaim < 1, beforeClaim.toFixed(3) + " → " + afterClaim.toFixed(3));
-// lockup: Lil Foots has a 7-day lock — unstake a freshly staked NFT should be blocked
+// lockup: Apex Mechs has a 7-day lock — unstake a freshly staked NFT should be blocked
 await page.locator("[data-testid=nft]").last().click();
 await page.click("[data-testid=unstake]");
 await page.waitForSelector(".toast-err >> text=still locked");
@@ -75,7 +75,7 @@ await page.waitForTimeout(3200); // let toasts clear for a clean screenshot
 await page.evaluate(() => window.scrollTo(0, 0));
 
 // ---------------------------------------------------------------- 3. founder studio
-await page.goto(BASE + "#/admin/neon-yetis", { waitUntil: "networkidle" });
+await page.goto(BASE + "#/admin/cyber-ronin", { waitUntil: "networkidle" });
 await page.waitForSelector("[data-testid=studio] [data-testid=preview] .sp-root .sp-title");
 check("studio split-screen renders", (await page.locator(".st-panel").count()) === 1 && (await page.locator(".st-preview .sp-root").count()) === 1);
 const pv = "[data-testid=preview] .sp-root";
@@ -183,8 +183,8 @@ check("reset to preset", (await page.$eval(pv, (el) => el.dataset.bg)) === "mesh
 
 // --- brand / pool / interactivity / save (unchanged behaviour)
 await page.click("[data-testid=tab-brand]");
-await page.fill("[data-testid=name]", "Neon Yetis Club");
-await waitFor((s) => document.querySelector(s + " .sp-title")?.textContent === "Neon Yetis Club", pv);
+await page.fill("[data-testid=name]", "Cyber Ronin Clan");
+await waitFor((s) => document.querySelector(s + " .sp-title")?.textContent === "Cyber Ronin Clan", pv);
 check("name keystrokes update preview", true);
 await page.click("[data-testid=tab-pool]");
 const onchain = await page.textContent("[data-testid=onchain]");
@@ -204,7 +204,7 @@ await page.waitForTimeout(500);
 await page.screenshot({ path: OUT + "founder-studio.png" });
 
 // ---------------------------------------------------------------- 4. rich theme → branded portal
-await page.goto(BASE + "#/admin/lil-foots", { waitUntil: "networkidle" });
+await page.goto(BASE + "#/admin/apex-mechs", { waitUntil: "networkidle" });
 await page.waitForSelector(pv + " .sp-title");
 await page.click("[data-preset=solar-flare]");
 await page.locator("[data-testid=mesh-intensity]").fill("70");
@@ -218,7 +218,7 @@ await openSec("hero");
 await page.fill("[data-testid=color-heroOverlayColor]", "#3a1200");
 await page.click("[data-testid=save]");
 await page.waitForSelector(".toast >> text=Saved locally");
-await page.goto(BASE + "#/s/lil-foots", { waitUntil: "networkidle" });
+await page.goto(BASE + "#/s/apex-mechs", { waitUntil: "networkidle" });
 await page.reload({ waitUntil: "networkidle" }); // fresh document: theme comes from saved storage
 await page.waitForSelector(".sp-root > .sp-bg-layer");
 const portalBg = await page.$eval(".sp-root > .sp-bg-layer", (el) => el.style.background);

@@ -1,7 +1,7 @@
 import { SEED_PROJECTS, type Project } from "../../shared/schema.ts";
 
 const BASE = (import.meta.env.VITE_API_BASE ?? "").replace(/\/+$/, "");
-const LS_KEY = "bigstaking:projects:v1";
+const LS_KEY = "omnistake:projects:v1";
 
 export type Signer = (action: string, slug: string) => Promise<Record<string, string> | null>;
 
@@ -78,7 +78,7 @@ export async function saveProject(p: Project, sign?: Signer, previousSlug?: stri
       const body = (await r.json().catch(() => ({}))) as { error?: string; errors?: string[] };
       return { local: true, remote: "error", message: "Saved locally; API said: " + (body.errors?.join(", ") || body.error || r.status) };
     }
-    return { local: true, remote: "ok", message: "Saved locally + to the BIG Staking API" };
+    return { local: true, remote: "ok", message: "Saved locally + to the OmniStake API" };
   } catch (e) {
     return { local: true, remote: "error", message: "Saved locally; API unreachable (" + (e as Error).message + ")" };
   }

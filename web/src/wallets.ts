@@ -204,7 +204,7 @@ async function connectLegacy(p: LegacySol, name: string): Promise<ConnectedWalle
 }
 
 export function demoWallet(chain: "evm" | "solana"): ConnectedWallet {
-  const address = chain === "evm" ? "0xDe30000000000000000000000000000000000Bf1" : "DemoWa11et1111111111111111111111111111111BIG";
+  const address = chain === "evm" ? "0xDe30000000000000000000000000000000000Ae1" : "DemoWa11et1111111111111111111111111111111Dmo";
   return {
     kind: "demo",
     name: "Demo Wallet",

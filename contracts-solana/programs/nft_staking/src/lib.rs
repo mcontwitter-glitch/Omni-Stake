@@ -1,4 +1,4 @@
-//! BIG Staking - multi-tenant NFT staking program.
+//! OmniStake - multi-tenant NFT staking program.
 //!
 //! * One platform config (treasury + flat fee per NFT with a per-transaction cap).
 //! * Any founder can create_pool for a collection (verified collection or verified creator),

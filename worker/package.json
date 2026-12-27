@@ -1,5 +1,5 @@
 {
-  "name": "big-staking-worker",
+  "name": "omnistake-worker",
   "private": true,
   "type": "module",
   "scripts": {

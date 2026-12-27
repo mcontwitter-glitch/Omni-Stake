@@ -1,9 +1,9 @@
-# BIG Staking
+# OmniStake
 
 Standalone, multi-tenant NFT staking platform for **Solana and EVM** (SolSuite-style), with a live **Founder UI Studio** so every project gets its own branded staking page.
 
 \`\`\`
-big-staking/
+omnistake/
 ├── contracts-evm/        Foundry: MultiCollectionStaking.sol (one singleton, any founder opens a pool in 1 tx)
 │   ├── src/MultiCollectionStaking.sol
 │   ├── test/MultiCollectionStaking.t.sol   (35 tests incl. fuzz)

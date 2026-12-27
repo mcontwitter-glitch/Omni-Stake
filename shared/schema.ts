@@ -1,4 +1,4 @@
-// Shared project / theme schema for the BIG Staking worker API and web app.
+// Shared project / theme schema for the OmniStake worker API and web app.
 
 export type ChainId = "solana" | "apechain" | "bnb" | "ethereum" | "base" | "arbitrum";
 export type ChainType = "solana" | "evm";
@@ -310,7 +310,7 @@ export interface Project {
 }
 
 export const PLATFORM = {
-  name: "BIG Staking",
+  name: "OmniStake",
   treasuryEvm: "0xca89ae48a5c61d13e78236daa4ac29ee588ea475",
   solanaProgramId: "3jaWvkLtXrtUwXaAHUafKbJ4iBrjDKEFPAqHgu8vuagH",
   feePerNft: { evm: 0.0002, solana: 0.0002 }, // native units
@@ -610,12 +610,12 @@ const now = "2026-12-26T00:00:00.000Z";
 
 export const SEED_PROJECTS: Project[] = [
   {
-    slug: "neon-yetis",
-    name: "Neon Yetis",
-    tagline: "Freeze-stake your Yeti. It never leaves your wallet.",
+    slug: "cyber-ronin",
+    name: "Cyber Ronin",
+    tagline: "Freeze-stake your Ronin. It never leaves your wallet.",
     chain: "solana",
-    collectionAddress: "YETiS1111111111111111111111111111111111111",
-    rewardToken: { symbol: "FROST", address: "FRoST11111111111111111111111111111111111111", decimals: 9 },
+    collectionAddress: "RoNiN1111111111111111111111111111111111111",
+    rewardToken: { symbol: "SHARD", address: "SHaRD11111111111111111111111111111111111111", decimals: 9 },
     dailyEmission: 12,
     lockupDays: 0,
     stakingMode: "freeze",
@@ -623,7 +623,7 @@ export const SEED_PROJECTS: Project[] = [
       { label: "1:1", multiplier: 3, tokenIds: ["1", "7"] },
       { label: "Rare", multiplier: 1.5, tokenIds: ["3", "5", "9"] },
     ],
-    socials: { x: "https://x.com/bigfoot404_", website: "https://bigfoot404.biz" },
+    socials: { x: "https://x.com/cyberronin", website: "https://example.com/cyber-ronin" },
     theme: themeFromPreset("midnight-neon"),
     stats: { staked: 1873, supply: 3333, rewardPool: 2_450_000 },
     stakingContract: PLATFORM.solanaProgramId,
@@ -633,12 +633,12 @@ export const SEED_PROJECTS: Project[] = [
     updatedAt: now,
   },
   {
-    slug: "lil-foots",
-    name: "Lil Foots",
-    tagline: "Stake your Foot on ApeChain and earn $STEPS every second.",
+    slug: "apex-mechs",
+    name: "Apex Mechs",
+    tagline: "Deploy your Mech on ApeChain and earn $CORE every second.",
     chain: "apechain",
-    collectionAddress: "0x0000000000000000000000000000000000004404",
-    rewardToken: { symbol: "STEPS", address: "0x0000000000000000000000000000000000005735", decimals: 18 },
+    collectionAddress: "0x000000000000000000000000000000000000ae0c",
+    rewardToken: { symbol: "CORE", address: "0x000000000000000000000000000000000000c03e", decimals: 18 },
     dailyEmission: 25,
     lockupDays: 7,
     stakingMode: "vault",
@@ -646,9 +646,9 @@ export const SEED_PROJECTS: Project[] = [
       { label: "1:1", multiplier: 3, tokenIds: ["2", "8"] },
       { label: "Rare", multiplier: 1.5, tokenIds: ["4", "6"] },
     ],
-    socials: { x: "https://x.com/bigfoot0077_", website: "https://bigfoot404.biz" },
+    socials: { x: "https://x.com/apexmechs", website: "https://example.com/apex-mechs" },
     theme: themeFromPreset("vapor-sunset"),
-    stats: { staked: 2210, supply: 4404, rewardPool: 8_000_000 },
+    stats: { staked: 2210, supply: 4444, rewardPool: 8_000_000 },
     poolId: "1",
     demo: true,
     createdAt: now,
@@ -658,5 +658,5 @@ export const SEED_PROJECTS: Project[] = [
 
 /** Exact message a founder wallet signs for API writes (verified by the worker). */
 export function authMessage(action: string, slug: string, timestamp: string): string {
-  return "BIG Staking\nAction: " + action + "\nSlug: " + slug + "\nTimestamp: " + timestamp;
+  return "OmniStake\nAction: " + action + "\nSlug: " + slug + "\nTimestamp: " + timestamp;
 }

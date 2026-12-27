@@ -380,7 +380,7 @@ export function mountPortal(host: HTMLElement, initial: Project, opts: PortalOpt
     return h(
       "footer",
       { class: "sp-footer" },
-      h("span", null, "Powered by ", h("a", { href: "#/" }, "BIG Staking")),
+      h("span", null, "Powered by ", h("a", { href: "#/" }, "OmniStake")),
       h("span", { class: "sp-muted" }, p.stakingMode === "freeze" ? "NFTs never leave your wallet" : "Emergency unstake always available"),
     );
   }

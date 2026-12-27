@@ -10,7 +10,7 @@ echo "== Worker (tsc + tests)"; (cd "$ROOT/worker" && npx tsc --noEmit && npm te
 echo "== Web (build)"; (cd "$ROOT/web" && npm run build)
 echo "== Web (Playwright)"
 cd "$ROOT/web"
-npx vite preview --port 4177 --strictPort --host 127.0.0.1 >/tmp/big-staking-preview.log 2>&1 &
+npx vite preview --port 4177 --strictPort --host 127.0.0.1 >/tmp/omnistake-preview.log 2>&1 &
 PID=$!; trap 'kill $PID 2>/dev/null || true' EXIT
 sleep 2
 npm run verify

@@ -102,7 +102,7 @@ pub mod tests {
         let mut d = vec![4u8];
         d.extend_from_slice(&[9u8; 32]);
         d.extend_from_slice(mint.as_ref());
-        for s in ["Lil Foot #1", "FOOT", "https://example.com/1.json"] {
+        for s in ["Apex Mech #1", "MECH", "https://example.com/1.json"] {
             d.extend_from_slice(&(s.len() as u32).to_le_bytes());
             d.extend_from_slice(s.as_bytes());
         }

@@ -7,12 +7,12 @@ import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {MultiCollectionStaking} from "../src/MultiCollectionStaking.sol";
 
 contract MockNFT is ERC721 {
-    constructor() ERC721("Lil Foots", "FOOT") {}
+    constructor() ERC721("Apex Mechs", "MECH") {}
     function mint(address to, uint256 id) external { _mint(to, id); }
 }
 
 contract MockToken is ERC20 {
-    constructor() ERC20("Foot Token", "FOOT") {}
+    constructor() ERC20("Core Token", "CORE") {}
     function mint(address to, uint256 amt) external { _mint(to, amt); }
 }
 

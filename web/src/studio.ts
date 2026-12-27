@@ -686,7 +686,7 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
         slugTouched = true;
       } else if (obj.primary || obj.bg || obj.bgColor) {
         draft.theme = { ...draft.theme, ...normalizeThemeInput(obj) } as Theme;
-      } else throw new Error("Not a BIG Staking theme or project");
+      } else throw new Error("Not a OmniStake theme or project");
       schedule();
       renderPanel();
       toast("Imported");

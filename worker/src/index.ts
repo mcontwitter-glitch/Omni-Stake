@@ -1,5 +1,5 @@
 /// <reference types="@cloudflare/workers-types" />
-// BIG Staking API - Cloudflare Worker
+// OmniStake API - Cloudflare Worker
 //   GET  /api/health
 //   GET  /api/projects?chain=solana|evm|<chainId>
 //   GET  /api/projects/:slug

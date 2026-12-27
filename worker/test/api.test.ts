@@ -27,9 +27,9 @@ test("lists seeded projects with chain filter", async () => {
 });
 
 test("gets a project + theme, 404s unknown", async () => {
-  const r = await call(dev, "GET", "/api/projects/lil-foots");
+  const r = await call(dev, "GET", "/api/projects/apex-mechs");
   assert.equal(r.status, 200);
-  assert.equal((await r.json()).project.name, "Lil Foots");
+  assert.equal((await r.json()).project.name, "Apex Mechs");
   assert.equal((await call(dev, "GET", "/api/projects/nope")).status, 404);
   assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*");
 });
@@ -75,7 +75,7 @@ test("prod requires signatures; EVM personal_sign is verified and owner-gated", 
   const replay = await call(prod, "PUT", "/api/projects/signed-pool/theme", { primary: "#00ff00" }, await sign("create", "signed-pool"));
   assert.equal(replay.status, 401);
   // a different (valid) signer is not the owner
-  const other = await call(prod, "PUT", "/api/projects/lil-foots/theme", { primary: "#00ff00" }, await sign("theme", "lil-foots"));
+  const other = await call(prod, "PUT", "/api/projects/apex-mechs/theme", { primary: "#00ff00" }, await sign("theme", "apex-mechs"));
   assert.equal(other.status, 403);
 });
 

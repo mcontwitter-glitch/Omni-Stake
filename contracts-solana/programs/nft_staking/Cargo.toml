@@ -1,7 +1,7 @@
 [package]
 name = "nft_staking"
 version = "0.1.0"
-description = "BIG Staking - multi-tenant NFT staking (FreezeDelegate non-custodial or Vault custodial)"
+description = "OmniStake - multi-tenant NFT staking (FreezeDelegate non-custodial or Vault custodial)"
 edition = "2021"
 
 [lib]
