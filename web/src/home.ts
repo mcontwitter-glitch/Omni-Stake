@@ -126,7 +126,7 @@ export async function mountHome(host: HTMLElement) {
         { class: "hm-features" },
         [
           ["Two chain families", "Anchor program on Solana (Freeze-delegate or Vault) and one multi-tenant contract on ApeChain, BNB, Ethereum, Base and Arbitrum."],
-          ["Live Founder Studio", "5 presets, full color, font, radius, background and hero controls, plus scoped custom CSS — with a real interactive preview."],
+          ["Live Founder Studio", "9 presets, 6 background modes, full color and label control, and click-to-edit, plus scoped custom CSS — with a real interactive preview."],
           ["Never trapped", "Emergency unstake is always available. Paused or empty pools lift lockups automatically."],
           ["Fair, capped fees", "Flat fee per NFT, hard-capped per transaction, routed to the platform treasury."],
         ].map(([t, d]) => h("div", { class: "hm-feature" }, h("strong", null, t), h("p", null, d))),
