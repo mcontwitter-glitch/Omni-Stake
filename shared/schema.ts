@@ -7,6 +7,7 @@ export type CardStyle = "glass" | "solid" | "outlined";
 export type BgStyle = "solid" | "gradient" | "mesh" | "grid" | "dots" | "image";
 export type BgImageFit = "cover" | "contain" | "repeat";
 export type ButtonStyle = "solid" | "gradient" | "outline";
+export type LogoShape = "rounded" | "circle" | "square";
 
 export interface ChainInfo {
   id: ChainId;
@@ -96,6 +97,10 @@ export interface ThemeExtras {
   badgeText: string;
   pillBg: string;
   pillText: string;
+  // logo fallback (monogram) + visibility
+  logoText: string; // 0-3 chars, blank = first letter of the project name
+  logoShape: LogoShape;
+  logoHidden: boolean;
 }
 
 export type ResolvedTheme = Theme & ThemeExtras;
@@ -219,6 +224,9 @@ export function resolveTheme(t: Theme): ResolvedTheme {
     badgeText: isLight(t.secondary) ? "#0b0b12" : "#ffffff",
     pillBg: mixHex(t.surface, t.text, 0.04),
     pillText: t.text,
+    logoText: "",
+    logoShape: "rounded",
+    logoHidden: false,
   };
   const out = { ...d } as ResolvedTheme;
   for (const [k, v] of Object.entries(t)) if (v !== undefined && v !== null) (out as unknown as Record<string, unknown>)[k] = v;
@@ -228,7 +236,7 @@ export function resolveTheme(t: Theme): ResolvedTheme {
 const THEME_KEYS = new Set<string>([
   "preset", "bg", "surface", "primary", "secondary", "text", "muted", "font", "radius", "cardStyle", "bgStyle", "bgImage",
   "heroHeight", "heroOverlay", "logoUrl", "bannerUrl", "customCss", ...EXTRA_COLOR_KEYS, ...Object.keys(EXTRA_RANGES),
-  "bgGradientMidEnabled", "bgImageFit", "noiseEnabled", "buttonStyle",
+  "bgGradientMidEnabled", "bgImageFit", "noiseEnabled", "buttonStyle", "logoText", "logoShape", "logoHidden",
 ]);
 const THEME_ALIASES: Record<string, string> = { bgColor: "bg", surfaceColor: "surface", textColor: "text", mutedColor: "muted" };
 
@@ -287,6 +295,72 @@ export interface Socials {
   telegram?: string;
 }
 
+/** Editable visible labels (all optional; blank/missing = default). */
+export interface Labels {
+  statRate: string;
+  statLockup: string;
+  statStaked: string;
+  statPool: string;
+  rewardsTitle: string;
+  claimButton: string;
+  stakeButton: string;
+  unstakeButton: string;
+  connectTitle: string;
+  footerNote: string;
+}
+
+export const LABEL_DEFAULTS: Labels = {
+  statRate: "Daily Rate",
+  statLockup: "Lockup",
+  statStaked: "Staked",
+  statPool: "Reward Pool",
+  rewardsTitle: "Pending rewards",
+  claimButton: "Claim Rewards",
+  stakeButton: "Stake",
+  unstakeButton: "Unstake",
+  connectTitle: "Connect your wallet",
+  footerNote: "",
+};
+
+export const LABEL_MAX = 40;
+export type LabelKey = keyof Labels;
+export const LABEL_KEYS = Object.keys(LABEL_DEFAULTS) as LabelKey[];
+
+/** Resolve a visible label: founder override, else default. footerNote defaults by staking mode. */
+export function labelFor(p: Pick<Project, "labels" | "stakingMode">, k: LabelKey): string {
+  const v = p.labels?.[k];
+  if (typeof v === "string" && v.trim()) return v.trim();
+  if (k === "footerNote") return p.stakingMode === "freeze" ? "NFTs never leave your wallet" : "Emergency unstake always available";
+  return LABEL_DEFAULTS[k];
+}
+
+/** Keep only known label keys with trimmed string values; blank values are dropped (= default). */
+export function normalizeLabels(input: unknown): Partial<Labels> {
+  const out: Partial<Labels> = {};
+  if (!input || typeof input !== "object") return out;
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    if (!(LABEL_KEYS as string[]).includes(k)) continue;
+    if (typeof v === "string") {
+      const t = v.replace(/\s+/g, " ").trim();
+      if (t) out[k as LabelKey] = t;
+    } else out[k as LabelKey] = v as string; // left for validateLabels to reject
+  }
+  return out;
+}
+
+export function validateLabels(l: unknown): string[] {
+  const e: string[] = [];
+  if (l === undefined) return e;
+  if (!l || typeof l !== "object" || Array.isArray(l)) return ["labels must be an object"];
+  for (const [k, v] of Object.entries(l as Record<string, unknown>)) {
+    if (!(LABEL_KEYS as string[]).includes(k)) e.push("labels." + k + " is not a known label");
+    else if (typeof v !== "string") e.push("labels." + k + " must be a string");
+    else if (v.length > LABEL_MAX) e.push("labels." + k + " too long (" + LABEL_MAX + " max)");
+    else if (/[<>\u0000-\u001f]/.test(v)) e.push("labels." + k + " has invalid characters");
+  }
+  return e;
+}
+
 export interface Project {
   slug: string;
   name: string;
@@ -300,6 +374,7 @@ export interface Project {
   tiers: MultiplierTier[];
   socials: Socials;
   theme: Theme;
+  labels?: Partial<Labels>; // optional visible-label overrides (old projects: defaults)
   stats: { staked: number; supply: number; rewardPool: number };
   stakingContract?: string; // EVM MultiCollectionStaking address / Solana program id
   poolId?: string;
@@ -556,6 +631,10 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,46}[a-z0-9])?$/;
 
 /** Validate an untrusted (normalised) theme. Returns errors (empty = ok). */
+/** Uploaded images are stored inline as data URLs; the client resizes/compresses them below this. */
+export const MAX_DATA_URL = 150_000;
+const LOGO_DATA_URL = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,2}$/;
+
 export function validateTheme(t: Partial<Theme>): string[] {
   const e: string[] = [];
   for (const k of ["bg", "surface", "primary", "secondary", "text", "muted", ...EXTRA_COLOR_KEYS] as const) {
@@ -566,7 +645,7 @@ export function validateTheme(t: Partial<Theme>): string[] {
     const v = (t as Record<string, unknown>)[k];
     if (v !== undefined && !(typeof v === "number" && v >= lo && v <= hi)) e.push("theme." + k + " must be " + lo + "-" + hi);
   }
-  for (const k of ["bgGradientMidEnabled", "noiseEnabled"] as const) {
+  for (const k of ["bgGradientMidEnabled", "noiseEnabled", "logoHidden"] as const) {
     if (t[k] !== undefined && typeof t[k] !== "boolean") e.push("theme." + k + " must be boolean");
   }
   if (t.radius !== undefined && !(t.radius >= 0 && t.radius <= 28)) e.push("theme.radius must be 0-28");
@@ -577,9 +656,18 @@ export function validateTheme(t: Partial<Theme>): string[] {
   if (t.bgImageFit !== undefined && !["cover", "contain", "repeat"].includes(t.bgImageFit)) e.push("theme.bgImageFit invalid");
   if (t.buttonStyle !== undefined && !["solid", "gradient", "outline"].includes(t.buttonStyle)) e.push("theme.buttonStyle invalid");
   if (t.customCss !== undefined && String(t.customCss).length > 20_000) e.push("theme.customCss too long (20k max)");
+  if (t.logoShape !== undefined && !["rounded", "circle", "square"].includes(t.logoShape)) e.push("theme.logoShape invalid");
+  if (t.logoText !== undefined && (typeof t.logoText !== "string" || [...t.logoText].length > 3 || /[<>&"'\u0000-\u001f]/.test(t.logoText))) e.push("theme.logoText must be 0-3 plain characters");
   for (const k of ["logoUrl", "bannerUrl", "bgImage"] as const) {
     const v = t[k];
-    if (v && !/^(https:\/\/|data:image\/)/.test(v)) e.push("theme." + k + " must be https:// or data:image/");
+    if (v === undefined || v === "") continue;
+    if (typeof v !== "string") e.push("theme." + k + " must be a string");
+    else if (v.startsWith("data:")) {
+      const ok = k === "logoUrl" ? LOGO_DATA_URL.test(v) : /^data:image\/(png|jpeg|webp|gif|svg\+xml)[;,]/.test(v);
+      if (!ok) e.push("theme." + k + (k === "logoUrl" ? " upload must be a base64 PNG, JPEG, WebP or GIF" : " must be https:// or data:image/"));
+      else if (v.length > MAX_DATA_URL) e.push("theme." + k + " image too large (max " + Math.round(MAX_DATA_URL / 1000) + "k chars, ~" + Math.round((MAX_DATA_URL * 3) / 4 / 1024) + " KB)");
+    } else if (!/^https:\/\/[^\s"'<>]+$/.test(v)) e.push("theme." + k + " must be https:// or data:image/");
+    else if (v.length > 2048) e.push("theme." + k + " URL too long (2048 max)");
   }
   return e;
 }
@@ -602,7 +690,9 @@ export function validateProject(p: Partial<Project>): string[] {
   for (const t of p.tiers ?? []) {
     if (!(t.multiplier >= 1 && t.multiplier <= 10)) e.push("tier '" + t.label + "' multiplier must be 1-10x");
   }
+  if (p.tagline !== undefined && String(p.tagline).length > 160) e.push("tagline too long (160 max)");
   if (p.theme) e.push(...validateTheme(p.theme));
+  e.push(...validateLabels(p.labels));
   return e;
 }
 

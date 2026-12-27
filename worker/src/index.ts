@@ -15,6 +15,7 @@ import {
   validateTheme,
   authMessage,
   normalizeThemeInput,
+  normalizeLabels,
   themeFromPreset,
   type Project,
   type Theme,
@@ -207,7 +208,7 @@ function json(req: Request, env: Env, body: unknown, status = 200): Response {
 async function readJson<T>(req: Request): Promise<T | null> {
   try {
     const text = await req.text();
-    if (text.length > 256_000) return null;
+    if (text.length > 512_000) return null; // theme may carry inline images (each capped by MAX_DATA_URL)
     return JSON.parse(text) as T;
   } catch {
     return null;
@@ -242,6 +243,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
     if (!body) return json(req, env, { error: "invalid JSON" }, 400);
     // unknown theme keys are dropped, aliases (bgColor, surfaceColor, …) mapped, missing base fields defaulted
     body.theme = { ...themeFromPreset("midnight-neon"), ...normalizeThemeInput(body.theme) } as Theme;
+    if (body.labels && typeof body.labels === "object" && !Array.isArray(body.labels)) body.labels = normalizeLabels(body.labels);
     const errors = validateProject(body);
     if (errors.length) return json(req, env, { error: "validation failed", errors }, 422);
     const auth = await verifyAuth(req, env, "create", body.slug!);
@@ -295,6 +297,7 @@ export async function handle(req: Request, env: Env): Promise<Response> {
         const body = await readJson<Partial<Project>>(req);
         if (!body) return json(req, env, { error: "invalid JSON" }, 400);
         if (body.theme) body.theme = { ...existing.theme, ...normalizeThemeInput(body.theme) } as Theme;
+        if (body.labels && typeof body.labels === "object" && !Array.isArray(body.labels)) body.labels = normalizeLabels(body.labels);
         const merged = { ...existing, ...body, slug, owner: existing.owner, createdAt: existing.createdAt };
         const errors = validateProject(merged);
         if (errors.length) return json(req, env, { error: "validation failed", errors }, 422);

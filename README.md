@@ -75,3 +75,10 @@ Auth headers: \`X-Wallet-Chain\` (evm\|solana), \`X-Wallet-Address\`, \`X-Wallet
 - **Typography & accents:** heading, text, muted, reward, badge bg/text, pill bg/text, font.
 - **Tools:** 9 presets, randomize palette, reset to preset, JSON import/export, custom CSS.
 All new fields are optional. Older themes fill in defaults from their base palette (`resolveTheme`).
+
+## Click-to-edit preview (Founder Studio)
+- The live preview opens in **Edit** mode. Every editable part shows a pencil icon, and hovering outlines it and shows its name. Switch to **Interact** to stake or claim inside the preview.
+- Clicking a section selects it, highlights it and opens its controls in the sidebar (switches tab, expands the group, scrolls to the field and focuses it). Sections: hero, logo, name, tagline, social links, status pills, stats cards, wallet bar, rewards panel, buttons, NFT cards, multiplier badges, page background (click empty space), footer.
+- Name, tagline and section labels can be edited right on the preview (Enter saves, Esc cancels).
+- Logo editor: upload from the device (resized to ≤256px and compressed to WebP in the browser, under 100k chars; the worker accepts up to 150k), paste an https URL, set fallback letters (up to 3) and shape (rounded, circle, square), remove the image or hide the logo.
+- Optional `project.labels` (stat card labels, rewards heading, claim/stake/unstake buttons, connect heading, footer note) are validated by the worker (known keys only, 40 chars max, no markup). Missing labels use the defaults. Pencils and click-to-edit appear only in the Studio, never on the public `#/s/:slug` page.

@@ -14,13 +14,21 @@ import {
   contrastRatio,
   contrastGrade,
   EXTRA_COLOR_KEYS,
+  LABEL_KEYS,
+  LABEL_MAX,
+  MAX_DATA_URL,
+  labelFor,
+  validateTheme,
   type BgStyle,
+  type LabelKey,
+  type LogoShape,
   type ChainId,
   type Project,
   type Theme,
 } from "../../shared/schema.ts";
 import { apiBase, saveProject } from "./api.ts";
-import { mountPortal, type PortalHandle } from "./portal.ts";
+import { mountPortal, SECTION_LABELS, type EditSection, type PortalHandle } from "./portal.ts";
+import { logoSrc } from "./theme.ts";
 import { copy, download, h, toast } from "./util.ts";
 import { authHeaders, evmOptions, solanaOptions, startDiscovery, type ConnectedWallet } from "./wallets.ts";
 
@@ -126,7 +134,9 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
   }
 
   let lastPreset = draft.theme.preset in PRESETS ? draft.theme.preset : "midnight-neon";
-  const openSecs = new Set<string>(["presets", "background"]);
+  const openSecs = new Set<string>(["presets", "background", "identity"]);
+  let editMode: "edit" | "interact" = "edit";
+  let selected: EditSection | null = null;
   let contrastEl: HTMLElement | null = null;
   const colorInputs = new Map<string, Set<{ col: HTMLInputElement; txt: HTMLInputElement }>>();
 
@@ -201,7 +211,42 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
     return d;
   }
 
-  const branding = () => ({ logoUrl: draft.theme.logoUrl, bannerUrl: draft.theme.bannerUrl, customCss: draft.theme.customCss, bgImage: draft.theme.bgImage });
+  const branding = (): Partial<Theme> => {
+    const b: Partial<Theme> = { logoUrl: draft.theme.logoUrl, bannerUrl: draft.theme.bannerUrl, customCss: draft.theme.customCss, bgImage: draft.theme.bgImage };
+    if (draft.theme.logoText !== undefined) b.logoText = draft.theme.logoText;
+    if (draft.theme.logoShape !== undefined) b.logoShape = draft.theme.logoShape;
+    if (draft.theme.logoHidden !== undefined) b.logoHidden = draft.theme.logoHidden;
+    return b;
+  };
+
+  function setLabel(k: LabelKey, v: string) {
+    const t = v.replace(/\s+/g, " ").trimStart().slice(0, LABEL_MAX);
+    draft.labels = { ...(draft.labels ?? {}) };
+    if (t.trim()) draft.labels[k] = t;
+    else delete draft.labels[k];
+    if (!Object.keys(draft.labels).length) delete draft.labels;
+  }
+
+  function labelField(k: LabelKey) {
+    const names: Record<LabelKey, string> = {
+      statRate: "Stat card: rate",
+      statLockup: "Stat card: lockup",
+      statStaked: "Stat card: staked",
+      statPool: "Stat card: reward pool",
+      rewardsTitle: "Rewards heading",
+      claimButton: "Claim button",
+      stakeButton: "Stake button",
+      unstakeButton: "Unstake button",
+      connectTitle: "Connect wallet heading",
+      footerNote: "Footer note",
+    };
+    const i = h("input", { class: "st-input", value: draft.labels?.[k] ?? "", maxlength: LABEL_MAX, placeholder: labelFor({ stakingMode: draft.stakingMode }, k), "data-testid": "label-" + k });
+    i.addEventListener("input", () => {
+      setLabel(k, i.value);
+      schedule();
+    });
+    return field(names[k], i);
+  }
 
   function range(label: string, min: number, max: number, step: number, get: () => number, set: (v: number) => void, unit = "", testid?: string) {
     const out = h("span", { class: "st-range-val" }, get() + unit);
@@ -403,6 +448,10 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
         contrast,
         h("div", { class: "st-colors" }, colorField("Secondary button bg", "buttonSecondaryBg"), colorField("Secondary button text", "buttonSecondaryText"), colorField("Danger / Unstake", "dangerColor")),
         segmented("Button style", [["solid", "Solid"], ["gradient", "Gradient"], ["outline", "Outline"]], () => r.buttonStyle, (v) => setTheme("buttonStyle", v), "btn-style"),
+        h("div", { class: "st-subh" }, "Button labels"),
+        labelField("claimButton"),
+        labelField("stakeButton"),
+        labelField("unstakeButton"),
       ]),
       sec("type", "Typography, Rewards & Badges", [
         field("Font family", fontSel, "Loaded from Google Fonts"),
@@ -420,6 +469,7 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
         ),
       ]),
       sec("hero", "Hero Banner", [
+        text("Banner image URL", () => draft.theme.bannerUrl, (v) => setTheme("bannerUrl", v.trim()), { placeholder: "https://…/banner.jpg (blank = gradient)", testid: "banner-url" }),
         colorField("Banner tint", "heroOverlayColor"),
         range("Banner overlay opacity", 0, 0.9, 0.05, () => t.heroOverlay, (v) => setTheme("heroOverlay", v), "", "hero-overlay"),
         range("Banner height", 140, 340, 10, () => t.heroHeight, (v) => setTheme("heroHeight", v), "px", "hero-height"),
@@ -442,27 +492,54 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
       },
       { testid: "name" },
     );
+    const rt = resolveTheme(draft.theme);
+    const shapeSeg = segmented<LogoShape>("Logo shape", [["rounded", "Rounded"], ["circle", "Circle"], ["square", "Square"]], () => rt.logoShape, (v) => setTheme("logoShape", v), "logo-shape");
+    const letters = h("input", { class: "st-input", value: draft.theme.logoText ?? "", maxlength: 3, placeholder: (draft.name.trim()[0] ?? "O").toUpperCase(), "data-testid": "logo-text" });
+    letters.addEventListener("input", () => setTheme("logoText", cleanLetters(letters.value)));
+    const hide = h("input", { type: "checkbox", checked: rt.logoHidden, "data-testid": "logo-hidden" });
+    hide.addEventListener("change", () => setTheme("logoHidden", hide.checked));
     return [
-      h("h3", { class: "st-h" }, "Identity"),
-      nameInput,
-      text(
-        "Slug",
-        () => draft.slug,
-        (v) => {
-          slugTouched = true;
-          draft.slug = slugify(v);
-        },
-        { testid: "slug", mono: true, hint: "Your page lives at #/s/{slug}" },
-      ),
-      text("Tagline", () => draft.tagline, (v) => (draft.tagline = v), { testid: "tagline" }),
-      h("h3", { class: "st-h" }, "Artwork"),
-      text("Logo URL", () => draft.theme.logoUrl, (v) => setTheme("logoUrl", v), { placeholder: "https://…/logo.png (blank = monogram)" }),
-      text("Banner URL", () => draft.theme.bannerUrl, (v) => setTheme("bannerUrl", v), { placeholder: "https://…/banner.jpg (blank = gradient)" }),
-      h("h3", { class: "st-h" }, "Social links"),
-      text("X / Twitter", () => draft.socials.x ?? "", (v) => (draft.socials.x = v), { placeholder: "https://x.com/…" }),
-      text("Discord", () => draft.socials.discord ?? "", (v) => (draft.socials.discord = v), { placeholder: "https://discord.gg/…" }),
-      text("Website", () => draft.socials.website ?? "", (v) => (draft.socials.website = v), { placeholder: "https://…" }),
-      text("Telegram", () => draft.socials.telegram ?? "", (v) => (draft.socials.telegram = v), { placeholder: "https://t.me/…" }),
+      sec("identity", "Identity", [
+        nameInput,
+        text(
+          "Slug",
+          () => draft.slug,
+          (v) => {
+            slugTouched = true;
+            draft.slug = slugify(v);
+          },
+          { testid: "slug", mono: true, hint: "Your page lives at #/s/{slug}" },
+        ),
+        text("Tagline", () => draft.tagline, (v) => (draft.tagline = v.slice(0, 160)), { testid: "tagline" }),
+      ]),
+      sec("logo", "Logo", [
+        h(
+          "div",
+          { class: "st-logo-row" },
+          h("img", { class: "st-logo-thumb", src: logoSrc(draft.name, draft.theme), alt: "Current logo", "data-shape": rt.logoShape }),
+          h("button", { type: "button", class: "st-btn", "data-testid": "open-logo-editor", onclick: () => openLogoEditor(null) }, "Upload / edit logo…"),
+        ),
+        text("Logo URL", () => (draft.theme.logoUrl.startsWith("data:") ? "" : draft.theme.logoUrl), (v) => setTheme("logoUrl", v.trim()), {
+          placeholder: draft.theme.logoUrl.startsWith("data:") ? "Uploaded image in use — paste a URL to replace" : "https://…/logo.png (blank = monogram)",
+          testid: "logo-url",
+        }),
+        field("Fallback letters (monogram)", letters, "Up to 3 characters; blank = first letter of the name"),
+        shapeSeg,
+        h("label", { class: "st-toggle" }, h("span", null, "Hide logo"), hide),
+      ]),
+      sec("artwork", "Banner Artwork", [
+        text("Banner URL", () => draft.theme.bannerUrl, (v) => setTheme("bannerUrl", v), { placeholder: "https://…/banner.jpg (blank = gradient)" }),
+      ]),
+      sec("socials", "Social Links", [
+        text("X / Twitter", () => draft.socials.x ?? "", (v) => (draft.socials.x = v), { placeholder: "https://x.com/…", testid: "social-x" }),
+        text("Discord", () => draft.socials.discord ?? "", (v) => (draft.socials.discord = v), { placeholder: "https://discord.gg/…", testid: "social-discord" }),
+        text("Website", () => draft.socials.website ?? "", (v) => (draft.socials.website = v), { placeholder: "https://…", testid: "social-website" }),
+        text("Telegram", () => draft.socials.telegram ?? "", (v) => (draft.socials.telegram = v), { placeholder: "https://t.me/…", testid: "social-telegram" }),
+      ]),
+      sec("labels", "Section Labels", [
+        h("p", { class: "st-hint" }, "Rename what visitors see. Leave blank to use the default. Tip: click a label in the preview to edit it in place."),
+        ...LABEL_KEYS.map(labelField),
+      ]),
     ];
   }
 
@@ -686,7 +763,7 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
         slugTouched = true;
       } else if (obj.primary || obj.bg || obj.bgColor) {
         draft.theme = { ...draft.theme, ...normalizeThemeInput(obj) } as Theme;
-      } else throw new Error("Not a OmniStake theme or project");
+      } else throw new Error("Not an OmniStake theme or project");
       schedule();
       renderPanel();
       toast("Imported");
@@ -711,6 +788,228 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
     void copy(url);
   }
 
+  // ---------------------------------------------------------------- click-to-edit (preview)
+
+  const ROUTES: Record<EditSection, { tab: Tab; sec: string; focus: string }> = {
+    hero: { tab: "theme", sec: "hero", focus: "banner-url" },
+    logo: { tab: "brand", sec: "logo", focus: "open-logo-editor" },
+    name: { tab: "brand", sec: "identity", focus: "name" },
+    tagline: { tab: "brand", sec: "identity", focus: "tagline" },
+    socials: { tab: "brand", sec: "socials", focus: "social-x" },
+    pills: { tab: "theme", sec: "type", focus: "color-pillBg" },
+    stats: { tab: "brand", sec: "labels", focus: "label-statRate" },
+    wallet: { tab: "theme", sec: "surfaces", focus: "color-surface" },
+    rewards: { tab: "theme", sec: "type", focus: "color-rewardColor" },
+    buttons: { tab: "theme", sec: "buttons", focus: "color-buttonPrimaryBg" },
+    nfts: { tab: "theme", sec: "surfaces", focus: "card-style" },
+    badges: { tab: "theme", sec: "type", focus: "color-badgeBg" },
+    background: { tab: "theme", sec: "background", focus: "bg-style" },
+    footer: { tab: "brand", sec: "labels", focus: "label-footerNote" },
+  };
+
+  const selChip = h("div", { class: "st-selected", "data-testid": "selected-section", hidden: true });
+  function renderSelChip() {
+    selChip.hidden = !selected;
+    if (!selected) return selChip.replaceChildren();
+    selChip.replaceChildren(
+      h("span", { class: "st-selected-dot" }),
+      h("span", null, "Editing: ", h("strong", null, SECTION_LABELS[selected])),
+      h("button", { type: "button", class: "st-selected-x", "aria-label": "Clear selection", onclick: () => selectSection(null) }, "✕"),
+    );
+  }
+
+  function focusField(testid: string, steal: boolean) {
+    const el = panelBody.querySelector<HTMLElement>('[data-testid="' + testid + '"]');
+    if (!el) return;
+    const det = el.closest("details");
+    if (det && !det.open) det.open = true;
+    const target = el.matches("input, select, textarea, button") ? el : el.querySelector<HTMLElement>(".on, input, button, select") ?? el;
+    const row = el.closest<HTMLElement>(".st-field, .st-color-row, .st-logo-row") ?? el;
+    row.scrollIntoView({ block: "center" });
+    row.classList.remove("st-flash");
+    void row.offsetWidth;
+    row.classList.add("st-flash");
+    if (steal) target.focus({ preventScroll: true });
+  }
+
+  function selectSection(sec: EditSection | null, opts: { inline?: boolean } = {}) {
+    selected = sec;
+    preview?.setEdit({ mode: editMode, selected });
+    renderSelChip();
+    if (!sec) return;
+    const r = ROUTES[sec];
+    openSecs.add(r.sec);
+    tab = r.tab;
+    renderPanel();
+    focusField(r.focus, !opts.inline);
+  }
+
+  function onInline(field: string, value: string, commit: boolean) {
+    if (field === "name") {
+      draft.name = value.slice(0, 64);
+      if (!slugTouched && commit) draft.slug = slugify(draft.name) || "my-collection";
+    } else if (field === "tagline") {
+      draft.tagline = value.slice(0, 160);
+    } else if (field.startsWith("labels.")) {
+      setLabel(field.slice(7) as LabelKey, value);
+    }
+    // keep the sidebar in sync without re-rendering it (would steal focus from the inline editor)
+    const id = field === "name" ? "name" : field === "tagline" ? "tagline" : "label-" + field.slice(7);
+    const inp = panelBody.querySelector<HTMLInputElement>('[data-testid="' + id + '"]');
+    if (inp && document.activeElement !== inp) inp.value = field.startsWith("labels.") ? (draft.labels?.[field.slice(7) as LabelKey] ?? "") : value;
+    if (commit && field === "name") {
+      const sl = panelBody.querySelector<HTMLInputElement>("[data-testid=slug]");
+      if (sl) sl.value = draft.slug;
+    }
+    schedule();
+  }
+
+  // ---------------------------------------------------------------- logo editor (popover over the preview)
+
+  let logoPop: HTMLElement | null = null;
+  function closeLogoEditor(returnFocus: HTMLElement | null) {
+    logoPop?.remove();
+    logoPop = null;
+    if (tab === "brand") renderPanel();
+    returnFocus?.focus({ preventScroll: true });
+  }
+
+  function openLogoEditor(anchor: HTMLElement | null) {
+    if (logoPop) closeLogoEditor(null);
+    const returnTo = (anchor?.querySelector<HTMLElement>(".sp-pencil") ?? (document.activeElement as HTMLElement | null)) || null;
+    const thumb = h("img", { class: "st-pop-logo", alt: "Logo preview", "data-testid": "logo-editor-preview" });
+    const status = h("div", { class: "st-pop-status", role: "status", "aria-live": "polite", "data-testid": "logo-status" });
+    const refresh = () => {
+      const rt = resolveTheme(draft.theme);
+      thumb.src = logoSrc(draft.name, draft.theme);
+      thumb.dataset.shape = rt.logoShape;
+      shapeBtns.querySelectorAll<HTMLButtonElement>("button").forEach((b) => {
+        b.classList.toggle("on", b.dataset.value === rt.logoShape);
+        b.setAttribute("aria-pressed", String(b.dataset.value === rt.logoShape));
+      });
+      hide.checked = rt.logoHidden;
+      if (tab === "brand") renderPanel(); // keep the sidebar Logo group in sync behind the dialog
+    };
+    const setStatus = (msg: string, kind: "ok" | "err" = "ok") => {
+      status.textContent = msg;
+      status.dataset.kind = kind;
+    };
+    const file = h("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif", class: "st-file-hidden", "data-testid": "logo-file", "aria-label": "Upload logo image" });
+    file.addEventListener("change", async () => {
+      const f = file.files?.[0];
+      if (!f) return;
+      setStatus("Processing…");
+      try {
+        const out = await compressLogo(f);
+        const errs = validateTheme({ logoUrl: out.dataUrl });
+        if (errs.length) throw new Error(errs[0]);
+        draft.theme.logoHidden = false;
+        setTheme("logoUrl", out.dataUrl);
+        setStatus("Uploaded · " + out.width + "×" + out.height + " · " + Math.round((out.dataUrl.length * 3) / 4 / 1024) + " KB");
+        refresh();
+      } catch (e) {
+        setStatus((e as Error).message, "err");
+      }
+      file.value = "";
+    });
+    const upload = h("button", { type: "button", class: "st-btn st-btn-primary", "data-testid": "logo-upload", onclick: () => file.click() }, "Upload from device");
+    const remove = h(
+      "button",
+      {
+        type: "button",
+        class: "st-btn st-btn-ghost",
+        "data-testid": "logo-remove",
+        onclick: () => {
+          setTheme("logoUrl", "");
+          setStatus("Image removed — showing the monogram");
+          refresh();
+        },
+      },
+      "Remove image",
+    );
+    const url = h("input", { class: "st-input", placeholder: "https://…/logo.png", value: draft.theme.logoUrl.startsWith("data:") ? "" : draft.theme.logoUrl, "data-testid": "logo-url-input", "aria-label": "Logo image URL" });
+    const applyUrl = () => {
+      const v = url.value.trim();
+      if (!v) return setStatus("Paste an https:// image URL first", "err");
+      if (!v.startsWith("https://")) return setStatus("Logo URL must start with https://", "err");
+      const errs = validateTheme({ logoUrl: v });
+      if (errs.length) return setStatus(errs[0].replace(/^theme\.logoUrl /, "Logo URL "), "err");
+      draft.theme.logoHidden = false;
+      setTheme("logoUrl", v);
+      setStatus("Logo URL applied");
+      refresh();
+    };
+    url.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyUrl();
+      }
+    });
+    const letters = h("input", { class: "st-input", maxlength: 3, value: draft.theme.logoText ?? "", placeholder: (draft.name.trim()[0] ?? "O").toUpperCase(), "data-testid": "logo-letters", "aria-label": "Fallback letters" });
+    letters.addEventListener("input", () => {
+      setTheme("logoText", cleanLetters(letters.value));
+      refresh();
+    });
+    const shapeBtns = h(
+      "div",
+      { class: "st-seg", role: "group", "aria-label": "Logo shape", "data-testid": "logo-shape-pop" },
+      (["rounded", "circle", "square"] as LogoShape[]).map((v) =>
+        h(
+          "button",
+          {
+            type: "button",
+            class: "st-seg-btn",
+            "data-value": v,
+            onclick: () => {
+              setTheme("logoShape", v);
+              refresh();
+            },
+          },
+          v[0].toUpperCase() + v.slice(1),
+        ),
+      ),
+    );
+    const hide = h("input", { type: "checkbox", "data-testid": "logo-hide" });
+    hide.addEventListener("change", () => {
+      setTheme("logoHidden", hide.checked);
+      setStatus(hide.checked ? "Logo hidden on the page" : "Logo visible");
+    });
+    const done = h("button", { type: "button", class: "st-btn st-btn-primary", "data-testid": "logo-done", onclick: () => closeLogoEditor(returnTo) }, "Done");
+    const dlg = h(
+      "div",
+      { class: "st-pop", role: "dialog", "aria-modal": "true", "aria-labelledby": "st-pop-title", "data-testid": "logo-editor" },
+      h("div", { class: "st-pop-head" }, h("strong", { id: "st-pop-title" }, "Project logo"), h("button", { type: "button", class: "st-pop-x", "aria-label": "Close logo editor", onclick: () => closeLogoEditor(returnTo) }, "✕")),
+      h("div", { class: "st-pop-row" }, thumb, h("div", { class: "st-pop-actions" }, upload, file, remove, h("span", { class: "st-hint" }, "PNG, JPEG, WebP or GIF · resized to 256px and compressed in your browser"))),
+      h("label", { class: "st-field" }, h("span", { class: "st-label" }, "Or paste an image URL"), h("div", { class: "st-inline" }, url, h("button", { type: "button", class: "st-btn", "data-testid": "logo-url-apply", onclick: applyUrl }, "Apply"))),
+      h("div", { class: "st-pop-grid" }, h("label", { class: "st-field" }, h("span", { class: "st-label" }, "Fallback letters"), letters), h("div", { class: "st-field" }, h("span", { class: "st-label" }, "Shape"), shapeBtns)),
+      h("label", { class: "st-toggle" }, h("span", null, "Hide logo on the page"), hide),
+      status,
+      h("div", { class: "st-pop-foot" }, done),
+    );
+    const backdrop = h("div", { class: "st-pop-backdrop", onclick: (e: Event) => e.target === backdrop && closeLogoEditor(returnTo) }, dlg);
+    backdrop.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeLogoEditor(returnTo);
+      } else if (e.key === "Tab") {
+        const f = [...dlg.querySelectorAll<HTMLElement>("button, input:not(.st-file-hidden), select")].filter((x) => !x.hasAttribute("disabled"));
+        const first = f[0];
+        const last = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    });
+    previewSection.appendChild(backdrop);
+    logoPop = backdrop;
+    refresh();
+    upload.focus();
+  }
+
   // ---------------------------------------------------------------- layout
 
   const tabs: [Tab, string][] = [
@@ -720,6 +1019,7 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
     ["export", "Save / Export"],
   ];
   const tabBar = h("div", { class: "st-tabs", role: "tablist" });
+  const previewSection = h("section", { class: "st-preview" });
 
   function renderPanel() {
     tabBar.replaceChildren(
@@ -748,6 +1048,32 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
   }
 
   const deviceBtns = h("div", { class: "st-seg st-seg-sm" });
+  const modeBtns = h("div", { class: "st-seg st-seg-sm st-mode", role: "group", "aria-label": "Preview mode" });
+  function renderMode() {
+    frame.dataset.mode = editMode;
+    modeBtns.replaceChildren(
+      ...(["edit", "interact"] as const).map((m) =>
+        h(
+          "button",
+          {
+            type: "button",
+            class: "st-seg-btn" + (editMode === m ? " on" : ""),
+            "aria-pressed": String(editMode === m),
+            "data-testid": "mode-" + m,
+            title: m === "edit" ? "Click any part of the page to edit it" : "Use the page like a visitor (stake, claim…)",
+            onclick: () => {
+              editMode = m;
+              if (m === "interact") selected = null;
+              renderSelChip();
+              preview?.setEdit({ mode: editMode, selected });
+              renderMode();
+            },
+          },
+          m === "edit" ? "✎ Edit" : "▶ Interact",
+        ),
+      ),
+    );
+  }
   function renderDevice() {
     frame.dataset.device = device;
     deviceBtns.replaceChildren(
@@ -786,21 +1112,69 @@ export function mountStudio(host: HTMLElement, initial: Project | null): () => v
         ),
       ),
       tabBar,
+      selChip,
       panelBody,
       errorsEl,
     ),
-    h(
-      "section",
-      { class: "st-preview" },
-      h("div", { class: "st-preview-bar" }, h("span", { class: "st-live" }, h("i"), "Live preview"), urlChip, deviceBtns, h("a", { class: "st-btn st-btn-ghost st-btn-sm", href: "#/s/" + draft.slug, target: "_blank", onclick: (e: Event) => ((e.currentTarget as HTMLAnchorElement).href = "#/s/" + draft.slug) }, "Open ↗")),
+    previewSection,
+  );
+  previewSection.append(
+      h("div", { class: "st-preview-bar" }, h("span", { class: "st-live" }, h("i"), "Live preview"), urlChip, modeBtns, deviceBtns, h("a", { class: "st-btn st-btn-ghost st-btn-sm", href: "#/s/" + draft.slug, target: "_blank", onclick: (e: Event) => ((e.currentTarget as HTMLAnchorElement).href = "#/s/" + draft.slug) }, "Open ↗")),
       frame,
-    ),
   );
 
   host.replaceChildren(layout);
   renderPanel();
   renderDevice();
-  preview = mountPortal(previewHost, structuredClone(draft), { preview: true });
+  renderMode();
+  renderSelChip();
+  preview = mountPortal(previewHost, structuredClone(draft), {
+    preview: true,
+    editor: {
+      select: (sec, o) => selectSection(sec, o),
+      inline: onInline,
+      logo: (anchor) => openLogoEditor(anchor),
+    },
+  });
   schedule();
   return () => preview?.destroy();
+}
+
+/** Monogram letters: up to 3 visible characters, no markup or control chars. */
+export function cleanLetters(v: string): string {
+  return [...v.replace(/[<>&"'\u0000-\u001f]/g, "").trim()].slice(0, 3).join("");
+}
+
+/** Client-side logo processing: decode, downscale to <=256px, re-encode (WebP, PNG fallback) under the size limit. */
+export const LOGO_TARGET_CHARS = 100_000; // well under MAX_DATA_URL (150k) the worker accepts
+export async function compressLogo(file: File): Promise<{ dataUrl: string; width: number; height: number }> {
+  if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) throw new Error("Use a PNG, JPEG, WebP or GIF image");
+  if (file.size > 10 * 1024 * 1024) throw new Error("Image is over 10 MB");
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    if (!img.naturalWidth || !img.naturalHeight) throw new Error("Could not read that image");
+    const attempts: [number, number][] = [[256, 0.88], [256, 0.72], [192, 0.7], [128, 0.65], [96, 0.6]];
+    for (const [max, q] of attempts) {
+      const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * scale));
+      const hgt = Math.max(1, Math.round(img.naturalHeight * scale));
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = hgt;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw new Error("Canvas unavailable");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, w, hgt);
+      let out = canvas.toDataURL("image/webp", q);
+      if (!out.startsWith("data:image/webp")) out = canvas.toDataURL("image/png");
+      if (out.length > LOGO_TARGET_CHARS && !out.startsWith("data:image/webp")) out = canvas.toDataURL("image/jpeg", q);
+      if (out.length <= LOGO_TARGET_CHARS && out.length <= MAX_DATA_URL) return { dataUrl: out, width: w, height: hgt };
+    }
+    throw new Error("Couldn't compress that image small enough — try a simpler one");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { privateKeyToAccount } from "viem/accounts";
 import worker, { authMessage, base58Decode } from "../src/index.ts";
-import { contrastRatio, normalizeThemeInput, randomPalette, resolveTheme, themeFromPreset, validateTheme, PRESETS } from "../../shared/schema.ts";
+import { contrastRatio, labelFor, LABEL_DEFAULTS, MAX_DATA_URL, normalizeThemeInput, randomPalette, resolveTheme, themeFromPreset, validateTheme, PRESETS } from "../../shared/schema.ts";
 
 const dev = { DEV_MODE: "true" };
 const prod = {};
@@ -147,4 +147,55 @@ test("9 presets, randomizer and contrast helper are sane", () => {
   }
   assert.ok(Math.abs(contrastRatio("#000000", "#ffffff") - 21) < 0.01);
   assert.deepEqual(normalizeThemeInput({ surfaceColor: "#ABCDEF", nope: 1 }), { surface: "#abcdef" });
+});
+
+test("labels: optional overrides persist, normalise, validate; old projects get defaults", async () => {
+  const create = await call(dev, "POST", "/api/projects", {
+    slug: "label-pool", name: "Label Pool", chain: "base",
+    labels: { statRate: "  Emission   per day ", claimButton: "Collect", bogus: "x", rewardsTitle: "   " },
+  });
+  assert.equal(create.status, 201);
+  const p = (await create.json()).project;
+  assert.deepEqual(p.labels, { statRate: "Emission per day", claimButton: "Collect" }, "trimmed, unknown + blank dropped");
+  assert.equal(labelFor(p, "statRate"), "Emission per day");
+  assert.equal(labelFor(p, "rewardsTitle"), LABEL_DEFAULTS.rewardsTitle);
+  assert.equal(labelFor({ stakingMode: "vault" }, "footerNote"), "Emergency unstake always available");
+  const upd = await call(dev, "PUT", "/api/projects/label-pool", { labels: { stakeButton: "Deploy", footerNote: "Built on OmniStake" } });
+  assert.equal(upd.status, 200);
+  const got = (await (await call(dev, "GET", "/api/projects/label-pool")).json()).project;
+  assert.equal(got.labels.stakeButton, "Deploy");
+  assert.equal(labelFor(got, "footerNote"), "Built on OmniStake");
+  for (const bad of [{ labels: { claimButton: "x".repeat(41) } }, { labels: { claimButton: 5 } }, { labels: { claimButton: "<b>hi</b>" } }, { labels: "nope" }, { labels: [1] }]) {
+    const r = await call(dev, "PUT", "/api/projects/label-pool", bad);
+    assert.equal(r.status, 422, JSON.stringify(bad));
+  }
+  const seeded = (await (await call(dev, "GET", "/api/projects/cyber-ronin")).json()).project;
+  assert.equal(seeded.labels, undefined);
+  assert.equal(labelFor(seeded, "statPool"), "Reward Pool");
+});
+
+test("logo: uploaded data URL + fallback letters/shape validated, size-capped, persisted", async () => {
+  await call(dev, "POST", "/api/projects", { slug: "logo-pool", name: "Logo Pool", chain: "solana" });
+  const png = "data:image/webp;base64," + "A".repeat(40_000);
+  const ok = await call(dev, "PUT", "/api/projects/logo-pool/theme", { logoUrl: png, logoText: "LP", logoShape: "circle", logoHidden: false });
+  assert.equal(ok.status, 200);
+  const th = (await (await call(dev, "GET", "/api/projects/logo-pool/theme")).json()).theme;
+  assert.equal(th.logoUrl.length, png.length);
+  assert.equal(th.logoShape, "circle");
+  assert.equal(th.logoText, "LP");
+  const bads = [
+    { logoUrl: "data:image/webp;base64," + "A".repeat(MAX_DATA_URL) }, // too large
+    { logoUrl: "data:image/svg+xml,<svg onload=alert(1)>" }, // svg uploads not allowed for logos
+    { logoUrl: "data:image/png;base64,not base64!" },
+    { logoUrl: "javascript:alert(1)" },
+    { logoUrl: "https://x.test/a b.png" },
+    { logoText: "ABCD" },
+    { logoText: "<x" },
+    { logoShape: "star" },
+    { logoHidden: "yes" },
+  ];
+  for (const bad of bads) assert.equal((await call(dev, "PUT", "/api/projects/logo-pool/theme", bad)).status, 422, JSON.stringify(bad).slice(0, 60));
+  // whole-body cap still applies
+  const huge = await call(dev, "PUT", "/api/projects/logo-pool/theme", { customCss: "x".repeat(600_000) });
+  assert.equal(huge.status, 400);
 });

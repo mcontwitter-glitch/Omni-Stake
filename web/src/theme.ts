@@ -127,6 +127,7 @@ export function applyTheme(root: HTMLElement, t: Theme) {
   root.dataset.btn = r.buttonStyle;
   root.dataset.preset = r.preset;
   root.dataset.noise = r.noiseEnabled ? "on" : "off";
+  root.dataset.logoShape = r.logoShape;
 
   let style = root.querySelector<HTMLStyleElement>(":scope > style.sp-custom");
   if (!style) {
@@ -159,14 +160,20 @@ export function bannerCss(t: Theme): string {
 }
 
 /** Monogram logo when the founder hasn't uploaded one. */
+export function monogramText(name: string, t: Theme): string {
+  const custom = [...(t.logoText ?? "").trim()].slice(0, 3).join("");
+  return (custom || [...name.trim()][0] || "O").toUpperCase().replace(/[<>&"']/g, "");
+}
+
 export function monogram(name: string, t: Theme): string {
-  const letter = (name.trim()[0] || "B").toUpperCase().replace(/[<>&"]/g, "");
+  const letter = monogramText(name, t);
+  const size = [...letter].length >= 3 ? 28 : [...letter].length === 2 ? 36 : 46;
   const svg =
     "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 96 96'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='" +
     t.primary +
     "'/><stop offset='1' stop-color='" +
     t.secondary +
-    "'/></linearGradient></defs><rect width='96' height='96' rx='24' fill='url(#g)'/><text x='48' y='63' font-size='46' font-family='Arial' font-weight='700' text-anchor='middle' fill='" +
+    "'/></linearGradient></defs><rect width='96' height='96' fill='url(#g)'/><text x='48' y='" + (48 + size * 0.35) + "' font-size='" + size + "' font-family='Arial' font-weight='700' text-anchor='middle' fill='" +
     t.bg +
     "'>" +
     letter +
